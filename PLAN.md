@@ -60,7 +60,7 @@ games/iron-spark/
 │  ├─ render/            Renderer (composer/bloom/shadows), CameraRig, Effects, models
 │  ├─ entities/          Player, Enemy (+AI), Boss, Projectiles, Pickups
 │  ├─ world/             World (seeded map gen), Mission, Level (one run)
-│  ├─ data/              heroes, enemies, bosses, biomes, levels (formula), upgrades
+│  ├─ data/              heroes, enemies, bosses, biomes, levels (formula), base, meta
 │  ├─ ui/                Hud, Minimap, Menus, TouchControls, styles.css
 │  └─ audio/             Audio (sfx synth + music sequencer)
 ```
@@ -161,14 +161,19 @@ versions of the current chapter's newest enemy with 2 phases and a health bar.
 
 ## 5. Milestones
 
-Status: M1–M7 are implemented. Each milestone was built, type-checked and play-tested in a headless browser.
+### v1 (done)
+M1 scaffold and movement → M2 combat and AI → M3 missions and HUD → M4 the 100-level formula and saves →
+M5 bosses → M6 menus → M7 audio, touch and performance.
 
-| # | Content | Done when |
-|---|---|---|
-| M1 | Vite/TS scaffold, renderer, input, third-person camera, hero models, movement (walk/run/jump/dodge), transform + vehicle driving/flying | Drive and transform in a test arena |
-| M2 | Melee combo, ranged, special/energy, enemies + AI FSM (patrol/chase/attack/flank/retreat), damage, hit-stop | Fight grunts/snipers/swarms/brutes |
-| M3 | Missions (6 types), HUD, minimap, objective markers | Each objective completable |
-| M4 | Level formula 1–100, seeded biomes, save/load (try/catch), victory/defeat flow | Progress persists across reloads |
-| M5 | Mini-bosses and the 10 bosses, phases, weak points, boss bar, cinematic intro, boss-kill slow-mo | Beat Scrapjaw at level 10 |
-| M6 | Title, character select (rotating preview + stat bars), level map, shop, pause, victory/defeat screens | Full menu loop |
-| M7 | Web Audio sfx + music, particles/explosions/bloom polish, mobile touch controls, performance pass, README | Plays on phone + laptop at 60 fps |
+### v2 upgrade (2.0.0, done)
+
+Each milestone was built, type-checked and tested in a headless browser at 937×360, 981×438 (a 2576×1150 phone at DPR 2.6) and 390×800 portrait.
+
+| # | Content |
+|---|---|
+| M1 | Bevelled, layered robots (chamfered plates, panel seams, glowing visors). 8 heroes with tiers, roles, vehicle forms, 2 passives + 2 actives, skins and ranks. Nine Dreadforge units, ten bosses (Warlord Vexor redesigned), Vanguard Star and Forge Fang SVG emblems |
+| M2 | Hero showcase: rotating hero on a glowing hex platform over a starfield, swipe/arrows, tier ribbon, stat bars, hex ability icons with tooltips, Upgrade/Skins, lock overlay, fixed Deploy button |
+| M3 | Split key-art title screen with circuit-chip start and hex buttons. Hex HUD: portrait, HP/energy, tracker, minimap, boss bar, combo counter, hit flash, six touch actions, movable controls |
+| M4 | Forge Base hub: isometric base, 7 buildings with real-time upgrades and speed-up, walls and turrets, base-defence waves every 15 levels |
+| M5 | Timed rescue, hack terminals, boss hunt and base defence. Daily missions, achievements, 1–3 stars and a path-style campaign map |
+| M6 | Bloom, shadows, hit-stop, boss-kill slow-mo, particles, combat-intensity music layers, Low/Med/High quality with an automatic fallback, instancing and pooling |

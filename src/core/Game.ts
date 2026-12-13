@@ -442,6 +442,9 @@ export class Game {
   }
 
   startLevel(n: number, defense = false) {
+    this.fpsT = -2; // ignore the first seconds while shaders warm up
+    this.fpsN = 0;
+    this.fpsDropped = location.search.includes('dev');
     n = Math.max(1, Math.min(MAX_LEVEL, n, this.save.unlocked));
     this.menus.hide();
     this.backStack = [];
@@ -575,12 +578,36 @@ export class Game {
   }
 
   // ================================================================== main loop
+  /** Frame-time watchdog: a phone that cannot hold ~40 fps steps the quality down once per level. */
+  private fpsT = 0;
+  private fpsN = 0;
+  private fpsDropped = false;
+  private watchFps(dt: number) {
+    if (this.fpsDropped || document.hidden) return;
+    this.fpsT += dt;
+    if (this.fpsT <= 0) return;
+    this.fpsN++;
+    if (this.fpsT < 5) return;
+    const fps = this.fpsN / this.fpsT;
+    this.fpsT = 0;
+    this.fpsN = 0;
+    const q = this.save.settings.quality;
+    if (fps >= 38 || q === 'low') return;
+    const next: Quality = q === 'high' ? 'medium' : 'low';
+    this.save.settings.quality = next;
+    this.renderer.setQuality(next);
+    this.persist();
+    this.fpsDropped = true;
+    this.hud.banner(`Graphics set to ${next.toUpperCase()} for smoother play (change in Settings)`, 'info', 3);
+  }
+
   private frame = (now: number) => {
     requestAnimationFrame(this.frame);
     const realDt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     this.input.poll();
     const L = this.level;
+    if (this.state === 'playing') this.watchFps(realDt);
     if (L && (this.state === 'playing' || this.state === 'bossIntro')) {
       if (this.input.consume('pause') && this.state === 'playing') this.pause();
       else if (this.freeze > 0) {

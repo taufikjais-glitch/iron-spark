@@ -42,41 +42,57 @@ It launches fullscreen in landscape and works without a connection after the fir
 | URL | Effect |
 |---|---|
 | `?level=37&dev` | Skip the menus and start level 37 directly (unlocks it) |
-| `?level=10&dev&hero=granite` | Same, with a given hero (`titan`, `volt`, `skyhawk`, `granite`) |
+| `?level=10&dev&hero=granite` | Same, with a given hero (`bastion`, `dash`, `talon`, `granite`, `ember`, `wraith`, `colossus`, `nova`) |
+| `?level=15&dev&defense` | Start a Forge Base defence wave |
+| `?dev&gallery=heroes` | Model line-up (`heroes`, `enemies` or `bosses`) |
 | `?touch=1` / `?touch=0` | Force the touch controls on or off |
 
 `window.game` is exposed in the console. For example, `game.level.player.invuln = 1e9` makes you invincible and `game.level.endLevel(true)` wins the level.
 
 ## Controls
 
-| Action | Keyboard / mouse | Touch |
+| Action | Keyboard / mouse | Touch (hex buttons, movable in Settings → Move controls) |
 |---|---|---|
 | Move | WASD / arrows | Left thumb: the joystick appears where you touch. Push fully to run |
 | Look / aim | Mouse (click the game to lock the pointer) | Drag on the right half |
-| Run | Shift | Push the joystick fully |
 | Jump | Space | ⤒ |
 | Dodge-roll (brief invulnerability) | C | ↻ |
-| Melee combo (hold for the spin upgrade) | Left mouse / J | ⚔ |
-| Ranged shot | Right mouse / K | ✦ |
-| Special (uses energy) | Q / L | Q |
-| Transform robot ⇄ vehicle | F / E | ⇄ |
+| Attack (melee combo) | Left mouse / J | ⚔ (big button) |
+| Shoot | Right mouse / K | ✦ |
+| Skill 1 / Skill 2 (energy + cooldown) | Q / L and E / R / U | hero skill icons (cooldown sweep on the hex) |
+| Transform robot ⇄ vehicle | F | ⇄ |
 | Vehicle | W/S throttle, A/D steer, Shift boost. Ram enemies at speed | Joystick steers |
-| Skyhawk jet | Space climb, C dive | ⤒ / ↻ |
+| Jet / hover heroes | Space climb, C dive | ⤒ / ↻ |
 | Pause | Esc / P | II |
 
 ## Game overview
 
-* **Heroes:** Titan Prime (truck, energy axe, shield bash), Volt Runner (sports car, twin blasters, dash),
-  Skyhawk (jet, flies in vehicle mode, missiles; unlocks after level 10) and Granite (tank, heavy cannon,
-  ground slam; unlocks after level 25).
-* **Missions:** destroy generators, rescue allies, reach extraction, defend the beacon for 90 s, collect 10 Spark Cores, escort the convoy.
-* **Every 5th level** is a mini-boss: a giant champion of the newest enemy type, with an enraged second phase.
-* **Every 10th level** is a boss with three phases (100 / 66 / 33 %), telegraphed attack patterns, glowing weak points (×2.5 damage),
-  stun windows (×1.5 damage), a cinematic intro and a slow-motion kill. Warlord Vexor, the final boss at level 100, switches between tank and robot forms.
-* **Progression:** stars (clear, finish above 50 % HP, beat the par time), XP and Spark Cores buy upgrades in the
-  Upgrade Bay: health, damage, speed, energy, and new combo moves (4th combo hit, aerial slam, cyclone spin).
-* **Saving:** unlocked levels, stars, best times, XP, cores, upgrades, chosen hero and settings are saved in
-  `localStorage` (key `ironspark.save.v1`). Every read and write is wrapped in try/catch, so private browsing just plays without saving.
+* **Title screen** → **Forge Base** (hub) → Battle / Heroes / Build / Missions / Settings.
+* **8 heroes**, each with a tier, a role, a vehicle form, 2 passives and 2 active skills. Unlock by level or buy early with Spark Cores:
+
+  | Hero | Tier | Role | Vehicle | Unlocks at |
+  |---|---|---|---|---|
+  | Bastion | Legendary | Leader · Defender | Cab-over hauler | Level 1 |
+  | Dash | Common | Scout · Assassin | Low coupe | 5 |
+  | Talon | Epic | Aerial Striker | Stealth jet (flies) | 10 |
+  | Granite | Rare | Siege · Artillery | Tracked siege tank | 20 |
+  | Ember | Rare | Support · Fire | Crash-tender truck | 35 |
+  | Wraith | Epic | Sniper · Infiltrator | Motorbike | 50 |
+  | Colossus | Legendary | Brawler · Tank | Tracked mining rig | 70 |
+  | Nova | Legendary | Support · Energy | Hover-craft | 90 |
+
+  Heroes rank up with XP and cores (the Workshop sets the rank cap) and have 3 colour skins each.
+* **Dreadforge army:** Grunt, Sniper, Drone Swarm, Brute, Siege Walker, Shadow Stalker, Cryo Warden, Jet Raider, Magma Titan.
+* **Missions:** destroy generators, timed rescue, reach extraction, defend the beacon, hack terminals, escort the convoy, boss hunt,
+  collect Spark Cores, plus a **base-defence wave every 15 levels** (protect the Forge Core with your walls and turrets).
+* **Every 5th level** is a mini-boss. **Every 10th level** is a boss with three phases, telegraphed patterns, glowing weak points (×2.5),
+  a cinematic intro and a slow-motion kill. The final boss, **Warlord Vexor**, is a silver-and-crimson siege tyrant with a tank form.
+* **Forge Base:** 7 buildings (Workshop, Armory, Power Core, Med Bay, Radar, Training Hall, Defence Turrets) upgraded with
+  Spark Cores and Alloy. Upgrades take real time and can be finished early with cores.
+* **Meta:** 1–3 stars per level, a path-style campaign map with boss nodes, 3 daily missions (reset 00:00 UTC) and 16 achievements.
+* **Emblems:** the Vanguard Star (heroes) and the Forge Fang (Dreadforge) are original SVGs in `src/render/heroModels.ts`.
+* **Saving:** everything is saved in `localStorage` (key `ironspark.save.v1`, schema v2; v1 saves are migrated).
+  Settings → Account/Save exports and imports a save code. Every read and write is wrapped in try/catch.
 
 ## Project layout
 
@@ -84,11 +100,12 @@ It launches fullscreen in landscape and works without a connection after the fir
 src/
   main.ts                 entry: creates Game
   core/                   Game (state machine + loop), Input, Save, Rng, Pool, math
-  render/                 Renderer (shadows, bloom, quality), CameraRig, ModelKit (primitive robots + transform),
-                          heroModels / enemyModels / bossModels / propModels, Effects (instanced particles), Showroom
+  render/                 Renderer (shadows, bloom, quality), CameraRig, ModelKit (bevelled primitive robots + transform),
+                          heroModels / enemyModels / bossModels / propModels, Effects (instanced particles),
+                          Showroom (hero platform + title key art), BaseScene (isometric Forge Base)
   entities/               Player, Combat (player attacks), Enemy (AI FSM), Boss, Projectiles (one instanced mesh), Pickups
   world/                  World (seeded arena + colliders), Level (one attempt: spawning, damage, hooks), Mission (all objectives)
-  data/                   heroes, enemies, bosses, levels (the 1–100 formula), biomes, upgrades
+  data/                   heroes, enemies, bosses, levels (the 1–100 formula), biomes, base (buildings), meta (dailies, achievements)
   ui/                     Hud, Minimap, Menus, TouchControls, styles.css
   audio/Audio.ts          synthesized SFX + sequenced music
 ```
@@ -130,10 +147,12 @@ Enemy models are pooled per type (`Game.acquireEnemyModel`), so spawning doesn't
 
 ### …add a hero
 Add a model in `src/render/heroModels.ts` (each segment needs a `robot` and a `vehicle` pose; the 0.6 s transform blends between them) and an entry in `HEROES`
-(`src/data/heroes.ts`) with stats, `ranged.kind` (`cannon`, `twin`, `missile`, `heavy`), a `special.kind` (`shieldBash`, `dash`, `barrage`, `slam`) and `unlockAfter`.
+(`src/data/heroes.ts`) with tier, role, bio, stat bars, melee/ranged weapons, 2 `passives` (stat mods), 2 `actives` (skill kinds:
+`charge`, `pulse`, `volley`, `cone`, `leap`, `heal`, `cloak`, `lance`, `aura`, `shield`), skins, `unlockLevel` and `coreCost`.
 
 ## Performance notes
 * About 10–14 draw calls per robot: every segment's primitives are merged into one vertex-coloured mesh plus one glow mesh.
 * World props, particles, debris and all projectiles are `InstancedMesh`es. Projectiles, flashes, rings, telegraphs, beams, damage numbers, lights and enemy models are pooled.
 * Spatial-hash colliders, fixed 1/60 s sub-steps, adaptive pixel ratio, and Low/Medium/High quality settings (shadows, bloom, resolution).
+* If a level runs below ~38 fps for 5 seconds, the game steps the quality down once and says so in a banner.
 * A crowded level (22 enemies) measures about 430 draw calls and 46k triangles per frame, including the shadow and bloom passes.
