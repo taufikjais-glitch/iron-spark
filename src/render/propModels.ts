@@ -122,3 +122,79 @@ export function convoyModel(): ModelDef {
     ],
   };
 }
+
+/** Vanguard data terminal to hack: angled console on a plinth with a holo screen. */
+export function terminalModel(): ModelDef {
+  return {
+    height: 3,
+    segs: [
+      {
+        name: 'base',
+        prims: [
+          cyl([1.3, 1.6, 0.4], [0, 0.2, 0], 0x2a3040, undefined, undefined, 6),
+          box([1.0, 1.6, 0.8], [0, 1.2, 0], 0x3a4458),
+          box([1.4, 0.9, 0.18], [0, 2.3, 0.2], 0x1c2230, undefined, [-0.4, 0, 0]),
+          box([1.2, 0.7, 0.05], [0, 2.32, 0.31], 0x55e6ff, 1.8, [-0.4, 0, 0]),
+          box([0.08, 1.4, 0.08], [0.45, 1.2, 0.42], 0xffc030, 2),
+          box([0.08, 1.4, 0.08], [-0.45, 1.2, 0.42], 0xffc030, 2),
+        ],
+        robot: { p: [0, 0, 0] },
+      },
+      {
+        name: 'holo',
+        prims: [cyl([0.5, 0.5, 0.04], [0, 0, 0], 0x55e6ff, 2.4, undefined, 6), box([0.08, 0.6, 0.08], [0.3, 0.3, 0], 0x55e6ff, 2.4)],
+        robot: { p: [0, 3.2, 0] },
+        ch: 'head',
+      },
+    ],
+  };
+}
+
+/** Friendly base turret: hex plinth, twin barrels on a rotating head. */
+export function turretModel(): ModelDef {
+  return {
+    height: 3.5,
+    segs: [
+      {
+        name: 'base',
+        prims: [
+          cyl([1.3, 1.5, 0.6], [0, 0.3, 0], 0x2a3040, undefined, undefined, 6),
+          cyl([0.7, 0.9, 1.6], [0, 1.4, 0], 0x3a4458, undefined, undefined, 6),
+          cyl([1.0, 1.0, 0.1], [0, 0.65, 0], 0xff9a30, 2, undefined, 6),
+        ],
+        robot: { p: [0, 0, 0] },
+      },
+      {
+        name: 'head',
+        prims: [
+          box([1.3, 0.7, 1.3], [0, 0, 0], 0x4a5670),
+          box([0.9, 0.12, 0.1], [0, 0.1, 0.66], 0x55e6ff, 2.4),
+          cyl([0.12, 0.12, 1.6], [0.3, 0, 1.2], 0x1c2230, undefined, [H, 0, 0], 6),
+          cyl([0.12, 0.12, 1.6], [-0.3, 0, 1.2], 0x1c2230, undefined, [H, 0, 0], 6),
+        ],
+        robot: { p: [0, 2.5, 0] },
+        ch: 'head',
+      },
+    ],
+  };
+}
+
+/** Segment of Forge Base wall. */
+export function wallModel(): ModelDef {
+  return {
+    height: 3,
+    segs: [
+      {
+        name: 'wall',
+        prims: [
+          box([8, 2.6, 1.4], [0, 1.3, 0], 0x3a4458),
+          box([8.2, 0.3, 1.6], [0, 2.7, 0], 0x2a3040),
+          box([7.6, 0.12, 0.1], [0, 1.9, 0.72], 0xffc030, 1.8),
+          box([1.2, 3.4, 1.8], [3.8, 1.7, 0], 0x2a3040),
+          box([1.2, 3.4, 1.8], [-3.8, 1.7, 0], 0x2a3040),
+        ],
+        robot: { p: [0, 0, 0] },
+      },
+    ],
+  };
+}

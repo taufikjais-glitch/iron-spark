@@ -2,10 +2,10 @@ import { hashSeed } from '../core/Rng';
 import { BIOME_ORDER, type BiomeId } from './biomes';
 import type { EnemyType } from './enemies';
 
-export type MissionType = 'generators' | 'rescue' | 'extract' | 'defend' | 'cores' | 'escort' | 'boss' | 'miniboss';
+export type MissionType = 'generators' | 'rescue' | 'extract' | 'defend' | 'cores' | 'escort' | 'hack' | 'hunt' | 'boss' | 'miniboss' | 'basedefense';
 export type LevelKind = 'normal' | 'miniboss' | 'boss';
 
-export const MISSION_ORDER: MissionType[] = ['generators', 'rescue', 'extract', 'defend', 'cores', 'escort'];
+export const MISSION_ORDER: MissionType[] = ['generators', 'rescue', 'extract', 'defend', 'hack', 'escort', 'hunt', 'cores'];
 export const MAX_LEVEL = 100;
 
 /** Boss home biomes, one per chapter (index = chapter - 1). Level 100 = Warlord Vexor in the space station. */
@@ -47,6 +47,12 @@ export interface LevelConfig {
   cores: number;
   defendTime: number;
   escortLength: number;
+  /** Timed rescue: seconds before the cages self-destruct. */
+  rescueTime: number;
+  terminals: number;
+  /** Base-defence wave (not a campaign level). */
+  defense?: boolean;
+  waves: number;
   parTime: number;
   bossHpMul: number;
   rewardXp: number;
@@ -60,10 +66,10 @@ export function levelConfig(n: number): LevelConfig {
   const d = (n - 1) / 99;
   const kind: LevelKind = n % 10 === 0 ? 'boss' : n % 5 === 0 ? 'miniboss' : 'normal';
   const biome = kind === 'boss' ? BOSS_BIOMES[c - 1] : BIOME_ORDER[(n - 1 + Math.floor((n - 1) / 10)) % 5];
-  // every chapter's 8 normal levels cycle through all 6 mission types (shifted by chapter)
+  // every chapter's 8 normal levels cycle through all 8 mission types (shifted by chapter)
   const slot = (n - 1) % 10;
   const idx = slot < 4 ? slot : slot - 1;
-  const mission: MissionType = kind === 'boss' ? 'boss' : kind === 'miniboss' ? 'miniboss' : MISSION_ORDER[(idx + c - 1) % 6];
+  const mission: MissionType = kind === 'boss' ? 'boss' : kind === 'miniboss' ? 'miniboss' : MISSION_ORDER[(idx + c - 1) % MISSION_ORDER.length];
   const types = ENEMY_UNLOCKS.filter((u) => u.chapter <= c && (u.fromLevel ?? 0) <= n).map((u) => u.type);
   const xpBase = 80 + 20 * n;
   const cfg: LevelConfig = {
@@ -89,6 +95,9 @@ export function levelConfig(n: number): LevelConfig {
     cores: 10,
     defendTime: 90,
     escortLength: 90 + 6 * c,
+    rescueTime: 70 + (3 + Math.floor(c / 4)) * 22 - c * 2,
+    terminals: 3 + Math.floor(c / 4),
+    waves: 3 + Math.floor(c / 4),
     parTime: 150 + 4 * c,
     bossHpMul: 1 + 0.35 * (c - 1),
     rewardXp: Math.round(xpBase * (kind === 'boss' ? 1.5 : kind === 'miniboss' ? 1.25 : 1)),
@@ -106,4 +115,10 @@ export const LEVEL_OVERRIDES: Partial<Record<number, Partial<LevelConfig>>> = {}
 function applyOverrides(cfg: LevelConfig): LevelConfig {
   const o = LEVEL_OVERRIDES[cfg.n];
   return o ? { ...cfg, ...o } : cfg;
+}
+
+/** Base-defence wave after level n (every DEFENSE_EVERY levels): fight at the Forge Base. */
+export function defenseConfig(n: number): LevelConfig {
+  const c = levelConfig(n);
+  return { ...c, kind: 'normal', mission: 'basedefense', biome: 'city', defense: true, arenaSize: 130, seed: hashSeed(n * 31 + 99), parTime: 200, rewardXp: Math.round(c.rewardXp * 1.5), rewardCores: c.rewardCores * 2 };
 }

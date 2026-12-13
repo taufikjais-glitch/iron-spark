@@ -306,6 +306,12 @@ export class World {
     }
   }
 
+  /** Add a solid axis-aligned box after generation (mission structures such as base walls). */
+  addSolid(minX: number, maxX: number, minZ: number, maxZ: number, h: number) {
+    this.boxes.push({ minX, maxX, minZ, maxZ, h });
+    this.index(this.boxes.length - 1);
+  }
+
   // ------------------------------------------------------------------ queries
   private index(i: number) {
     const b = this.boxes[i];

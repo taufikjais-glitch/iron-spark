@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BIOMES } from '../data/biomes';
+import { TIER_COLOR } from '../data/heroes';
 import type { Level } from '../world/Level';
 import { Minimap } from './Minimap';
 
@@ -10,14 +11,22 @@ const h = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): 
   return e;
 };
 
-/** In-game HUD: health/energy, mode, objective, minimap, boss bar, waypoints, banners, crosshair. */
+/**
+ * In-game HUD in the hex/angled style:
+ *  top-left  hex portrait + HP / energy / shield bars
+ *  top       boss HP bar across the screen (boss fights)
+ *  top-right mission tracker + minimap
+ *  right     combo counter;  bottom-centre (desktop) skill hexes with cooldowns
+ *  plus waypoints, banners, crosshair, screen-edge hit flash and boss-intro letterbox.
+ */
 export class Hud {
   readonly root = h('div', 'hud');
+  private portrait = h('div', 'portrait');
   private hpFill = h('div', 'bar-fill hp');
   private hpGhost = h('div', 'bar-ghost');
+  private shFill = h('div', 'bar-fill sh');
   private hpText = h('span', 'bar-text');
   private enFill = h('div', 'bar-fill en');
-  private enMark = h('div', 'en-mark');
   private enText = h('span', 'bar-text');
   private heroName = h('div', 'hero-name');
   private mode = h('div', 'mode');
@@ -32,9 +41,14 @@ export class Hud {
   private bossFill = h('div', 'boss-fill');
   private bossGhost = h('div', 'boss-ghost');
   private bossPhase = h('div', 'boss-phase');
+  private combo = h('div', 'combo');
+  private comboN = 0;
+  private comboT = 0;
+  private flash = h('div', 'hitflash');
+  private skills = h('div', 'skills');
+  private skillEls: HTMLDivElement[] = [];
   private banners = h('div', 'banners');
   private crosshair = h('div', 'crosshair');
-  private vignette = h('div', 'vignette');
   private waypoints: HTMLDivElement[] = [];
   private wpLayer = h('div', 'wp-layer');
   private hint = h('div', 'hint');
@@ -46,23 +60,27 @@ export class Hud {
   private last: Record<string, string> = {};
 
   constructor(parent: HTMLElement) {
-    const tl = h('div', 'hud-tl panel');
+    const tl = h('div', 'hud-tl');
     const hpBar = h('div', 'bar');
-    hpBar.append(this.hpGhost, this.hpFill, this.hpText);
+    hpBar.append(this.hpGhost, this.hpFill, this.shFill, this.hpText);
     const enBar = h('div', 'bar small');
-    enBar.append(this.enFill, this.enMark, this.enText);
-    tl.append(this.heroName, hpBar, enBar, this.mode);
-    const tc = h('div', 'hud-tc panel');
+    enBar.append(this.enFill, this.enText);
+    const bars = h('div', 'bars');
+    bars.append(this.heroName, hpBar, enBar, this.mode);
+    tl.append(this.portrait, bars);
+    const tr = h('div', 'hud-tr');
+    const track = h('div', 'tracker');
     const objBar = h('div', 'obj-bar');
     objBar.append(this.objFill);
-    tc.append(this.lvlLabel, this.objTitle, this.objProg, objBar, this.objStatus);
-    const tr = h('div', 'hud-tr');
-    tr.append(this.minimap.el, this.timer);
+    track.append(this.lvlLabel, this.objTitle, this.objProg, objBar, this.objStatus);
+    const mm = h('div', 'mm-wrap');
+    mm.append(this.minimap.el, this.timer);
+    tr.append(track, mm);
     const bb = h('div', 'boss-track');
     bb.append(this.bossGhost, this.bossFill);
     this.boss.append(this.bossName, bb, this.bossPhase);
     this.crosshair.innerHTML = '<i></i><i></i><i></i><i></i>';
-    this.root.append(this.vignette, this.wpLayer, tl, tc, tr, this.boss, this.banners, this.crosshair, this.hint, this.cine);
+    this.root.append(this.flash, this.wpLayer, tl, tr, this.boss, this.combo, this.skills, this.banners, this.crosshair, this.hint, this.cine);
     parent.appendChild(this.root);
     this.show(false);
   }
@@ -70,7 +88,8 @@ export class Hud {
   /** Letterbox + title card for boss intros. */
   cinematic(on: boolean, name = '', title = '') {
     this.root.classList.toggle('cine-on', on);
-    if (on) this.cine.innerHTML = `<i class="lb top"></i><i class="lb bot"></i><div class="cine-card"><small>WARNING · DREADFORGE TITAN</small><b>${name}</b><span>${title}</span><em>Click / Space to skip</em></div>`;
+    if (on)
+      this.cine.innerHTML = `<i class="lb top"></i><i class="lb bot"></i><div class="cine-card"><small>WARNING · DREADFORGE TITAN</small><b>${name}</b><span>${title}</span><em>Tap / Space to skip</em></div>`;
   }
 
   show(v: boolean) {
@@ -80,18 +99,29 @@ export class Hud {
   setLevel(level: Level) {
     this.minimap.setLevel(level);
     const c = level.cfg;
-    const kind = c.kind === 'boss' ? ' · BOSS' : c.kind === 'miniboss' ? ' · MINI-BOSS' : '';
-    this.lvlLabel.textContent = `LEVEL ${c.n} · ${BIOMES[c.biome].name.toUpperCase()}${kind}`;
-    this.heroName.innerHTML = `<b style="color:${level.player.hero.color}">${level.player.hero.name}</b> <small>${level.player.hero.title}</small>`;
+    const hero = level.player.hero;
+    const kind = c.defense ? ' · BASE DEFENCE' : c.kind === 'boss' ? ' · BOSS' : c.kind === 'miniboss' ? ' · MINI-BOSS' : '';
+    this.lvlLabel.textContent = `LV ${c.n} · ${BIOMES[c.biome].name.toUpperCase()}${kind}`;
+    this.heroName.innerHTML = `<b>${hero.name}</b> <small>RANK ${level.player.stats.rank}</small>`;
+    this.portrait.style.setProperty('--hc', hero.color);
+    this.portrait.style.setProperty('--tc', TIER_COLOR[hero.tier]);
+    this.portrait.innerHTML = `<span>${hero.name[0]}</span><i>${hero.actives[0].icon}</i>`;
+    this.skills.innerHTML = '';
+    this.skillEls = hero.actives.map((a, i) => {
+      const el = h('div', 'sk', `<span>${a.icon}</span><b>${i === 0 ? 'Q' : 'E'}</b><i></i>`);
+      el.title = `${a.name} (${a.cost} energy)`;
+      this.skills.appendChild(el);
+      return el as HTMLDivElement;
+    });
     this.ghostHp = 1;
     this.ghostBoss = 1;
+    this.comboN = 0;
+    this.comboT = 0;
+    this.combo.className = 'combo';
     this.banners.innerHTML = '';
     this.last = {};
-    this.enMark.style.left = `${(level.player.hero.actives[0].cost / level.player.maxEnergy) * 100}%`;
     const touch = level.game.input.isTouch;
-    this.hint.textContent = touch
-      ? ''
-      : 'WASD move · Shift run · Space jump · C dodge · LMB combo · RMB shoot · Q special · F transform · Esc pause';
+    this.hint.textContent = touch ? '' : 'WASD move · Shift run · Space jump · C dodge · LMB combo · RMB shoot · Q / E skills · F transform · Esc pause';
     this.hint.style.opacity = '1';
     setTimeout(() => (this.hint.style.opacity = '0'), 9000);
   }
@@ -111,17 +141,41 @@ export class Hud {
     while (this.banners.children.length > 3) this.banners.firstChild?.remove();
   }
 
-  flashEnergy() {
-    this.enFill.parentElement!.classList.remove('deny');
-    void this.enFill.offsetWidth;
-    this.enFill.parentElement!.classList.add('deny');
+  private pulse(el: HTMLElement, cls: string) {
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
   }
 
-  /** A skill was pressed while on cooldown. */
-  flashSkill(_i: number) {
-    this.flashEnergy();
+  flashEnergy() {
+    this.pulse(this.enFill.parentElement!, 'deny');
   }
-  skillUsed(_i: number) {}
+  /** A skill was pressed while on cooldown / without energy. */
+  flashSkill(i: number) {
+    this.flashEnergy();
+    if (this.skillEls[i]) this.pulse(this.skillEls[i], 'deny');
+  }
+  skillUsed(i: number) {
+    if (this.skillEls[i]) this.pulse(this.skillEls[i], 'fire');
+  }
+  /** Player landed a hit: grow the combo counter. */
+  hit(crit: boolean) {
+    this.comboN++;
+    this.comboT = 2.2;
+    if (this.comboN >= 3) {
+      this.combo.innerHTML = `<b>${this.comboN}</b><span>HIT COMBO</span>`;
+      this.combo.className = 'combo on' + (this.comboN >= 25 ? ' hot' : this.comboN >= 10 ? ' warm' : '');
+      if (crit || this.comboN % 10 === 0) this.pulse(this.combo, 'pop');
+    }
+  }
+  /** Player took damage: screen-edge flash scaled by the HP fraction lost. */
+  hurt(frac: number) {
+    this.flash.style.setProperty('--k', String(Math.min(1, 0.35 + frac * 6)));
+    this.pulse(this.flash, 'on');
+    this.comboN = 0;
+    this.comboT = 0;
+    this.combo.className = 'combo';
+  }
 
   update(level: Level, realDt: number) {
     const p = level.player;
@@ -129,15 +183,36 @@ export class Hud {
     this.ghostHp = Math.max(hpK, this.ghostHp - realDt * 0.5);
     this.hpFill.style.width = `${hpK * 100}%`;
     this.hpGhost.style.width = `${this.ghostHp * 100}%`;
-    this.set('hp', this.hpText, `${Math.ceil(p.hp)} / ${p.maxHp}`);
+    this.shFill.style.width = `${Math.min(1, p.shieldHp / p.maxHp) * 100}%`;
+    this.set('hp', this.hpText, `${Math.ceil(p.hp)} / ${p.maxHp}${p.shieldHp > 0 ? ` +${Math.ceil(p.shieldHp)}` : ''}`);
     this.enFill.style.width = `${(p.energy / p.maxEnergy) * 100}%`;
-    this.enFill.classList.toggle('ready', p.energy >= p.hero.actives[0].cost);
-    this.set('en', this.enText, `ENERGY · ${Math.floor(p.energy)}`);
+    this.set('en', this.enText, `${Math.floor(p.energy)}`);
     const vehicle = p.mode === 'vehicle';
-    this.set('mode', this.mode, `<span class="${vehicle ? 'on' : ''}">${vehicle ? '▶ VEHICLE' : '◆ ROBOT'}</span> <small>${p.transforming ? 'TRANSFORMING…' : vehicle ? p.hero.vehicleName : 'combat mode'}</small>`, true);
+    this.set('mode', this.mode, `<span class="${vehicle ? 'on' : ''}">${vehicle ? '▶ VEHICLE' : '◆ ROBOT'}</span>${p.cloakT > 0 ? ' <em>CLOAKED</em>' : ''}${p.auraT > 0 ? ' <em>AURA</em>' : ''}`, true);
     this.root.classList.toggle('low-hp', hpK < 0.3 && !p.dead);
-    this.vignette.style.opacity = String(Math.min(1, p.hurtT * 3));
     this.crosshair.style.display = vehicle && !p.hero.ranged.vehicle ? 'none' : '';
+    // skills
+    p.hero.actives.forEach((a, i) => {
+      const el = this.skillEls[i];
+      if (!el) return;
+      const cd = p.cd[i] > 0 ? p.cd[i] / p.cdMax[i] : 0;
+      el.style.setProperty('--cd', cd.toFixed(3));
+      el.classList.toggle('ready', cd === 0 && p.energy >= a.cost);
+      el.classList.toggle('noen', p.energy < a.cost);
+      const t = p.cd[i] > 0 ? String(Math.ceil(p.cd[i])) : '';
+      if (el.dataset.t !== t) {
+        el.dataset.t = t;
+        el.querySelector('i')!.textContent = t;
+      }
+    });
+    // combo decay
+    if (this.comboT > 0) {
+      this.comboT -= realDt;
+      if (this.comboT <= 0) {
+        this.comboN = 0;
+        this.combo.className = 'combo';
+      }
+    }
 
     const m = level.mission;
     if (m) {
@@ -149,9 +224,9 @@ export class Hud {
     const t = level.time;
     this.set('tm', this.timer, `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')} · ${level.kills} KO`);
 
-    // boss bar
     const bb = level.bossBar();
     this.boss.classList.toggle('hidden', !bb);
+    this.root.classList.toggle('has-boss', !!bb);
     if (bb) {
       this.ghostBoss = Math.max(bb.frac, this.ghostBoss - realDt * 0.25);
       this.set('bn', this.bossName, bb.name);
@@ -184,12 +259,12 @@ export class Hud {
         y = H - 60;
       }
       x = Math.max(30, Math.min(W - 30, x));
-      y = Math.max(90, Math.min(H - 40, y));
+      y = Math.max(70, Math.min(H - 40, y));
       const dist = Math.round(Math.hypot(k.x - p.pos.x, k.z - p.pos.z));
       w.style.display = 'block';
       w.style.transform = `translate(${x}px, ${y}px) translate(-50%,-50%)`;
       w.style.color = k.color;
-      const txt = `<b>◆</b><span>${k.label ? k.label + ' · ' : ''}${dist}m</span>`;
+      const txt = `<b>⬢</b><span>${k.label ? k.label + ' · ' : ''}${dist}m</span>`;
       if (w.dataset.t !== txt) {
         w.dataset.t = txt;
         w.innerHTML = txt;

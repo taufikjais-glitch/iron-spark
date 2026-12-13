@@ -491,6 +491,7 @@ export class Level {
       const ls = this.player.stats.lifesteal;
       if (ls > 0 && !this.player.dead) this.player.hp = Math.min(this.player.maxHp, this.player.hp + dealt * ls);
       if (crit) this.critCount++;
+      this.hud.hit(crit);
     }
     return dealt;
   }
@@ -513,6 +514,7 @@ export class Level {
     p.hp = Math.max(0, p.hp - dmg);
     p.hurtT = 0.35;
     this.damageTaken += dmg;
+    if (!hazard || dmg > 2) this.hud.hurt(dmg / p.maxHp);
     this.fx.number(_v.copy(p.pos).setY(p.pos.y + 3), dmg, 'player');
     if (!hazard) {
       this.shake(Math.min(0.5, 0.15 + dmg / 60));
