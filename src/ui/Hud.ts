@@ -87,7 +87,7 @@ export class Hud {
     this.ghostBoss = 1;
     this.banners.innerHTML = '';
     this.last = {};
-    this.enMark.style.left = `${(level.player.hero.special.cost / level.player.maxEnergy) * 100}%`;
+    this.enMark.style.left = `${(level.player.hero.actives[0].cost / level.player.maxEnergy) * 100}%`;
     const touch = level.game.input.isTouch;
     this.hint.textContent = touch
       ? ''
@@ -117,6 +117,12 @@ export class Hud {
     this.enFill.parentElement!.classList.add('deny');
   }
 
+  /** A skill was pressed while on cooldown. */
+  flashSkill(_i: number) {
+    this.flashEnergy();
+  }
+  skillUsed(_i: number) {}
+
   update(level: Level, realDt: number) {
     const p = level.player;
     const hpK = p.hp / p.maxHp;
@@ -125,8 +131,8 @@ export class Hud {
     this.hpGhost.style.width = `${this.ghostHp * 100}%`;
     this.set('hp', this.hpText, `${Math.ceil(p.hp)} / ${p.maxHp}`);
     this.enFill.style.width = `${(p.energy / p.maxEnergy) * 100}%`;
-    this.enFill.classList.toggle('ready', p.energy >= p.hero.special.cost);
-    this.set('en', this.enText, `${p.hero.special.name} · ${Math.floor(p.energy)}`);
+    this.enFill.classList.toggle('ready', p.energy >= p.hero.actives[0].cost);
+    this.set('en', this.enText, `ENERGY · ${Math.floor(p.energy)}`);
     const vehicle = p.mode === 'vehicle';
     this.set('mode', this.mode, `<span class="${vehicle ? 'on' : ''}">${vehicle ? '▶ VEHICLE' : '◆ ROBOT'}</span> <small>${p.transforming ? 'TRANSFORMING…' : vehicle ? p.hero.vehicleName : 'combat mode'}</small>`, true);
     this.root.classList.toggle('low-hp', hpK < 0.3 && !p.dead);

@@ -17,8 +17,16 @@ export type V3 = [number, number, number];
 export type Channel = 'legL' | 'legR' | 'armL' | 'armR' | 'head' | 'torso';
 
 export interface Prim {
-  /** box: [w,h,d] · cyl: [rTop,rBottom,h] · cone: [r,h,-] · sph: [r,detail,-] */
-  t: 'box' | 'cyl' | 'cone' | 'sph';
+  /**
+   * box: [w,h,d] chamfered armour plate (bevel edges are darkened = panel gaps)
+   * flat: [w,h,d] sharp box (thin strips, glow seams)
+   * wedge: [w,h,d] box whose top face is scaled by `k` (x) and shifted by `kz` (z): shoulder plates, fins, noses
+   * cyl: [rTop,rBottom,h] · cone: [r,h,-] · sph: [r,detail,-]
+   */
+  t: 'box' | 'flat' | 'wedge' | 'cyl' | 'cone' | 'sph';
+  /** wedge: top width factor (0..1+), and top z shift. */
+  k?: number;
+  kz?: number;
   s: V3;
   p?: V3;
   r?: V3;
@@ -64,12 +72,42 @@ const AXIS_X = new THREE.Vector3(1, 0, 0);
 const baseBody = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, metalness: 0.45, roughness: 0.48 });
 const baseGlow = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 
+/** Box with chamfered edges (one bevel step): reads as a machined armour plate under flat shading. */
+function chamferBox(w: number, h: number, d: number): THREE.BufferGeometry {
+  const m = Math.min(w, h, d);
+  const bv = Math.min(0.07, m * 0.2);
+  if (bv < 0.012 || w - 2 * bv <= 0.002 || h - 2 * bv <= 0.002 || d - 2 * bv <= 0.002) return new THREE.BoxGeometry(w, h, d);
+  const sw = w / 2 - bv, sh = h / 2 - bv;
+  const shape = new THREE.Shape([new THREE.Vector2(-sw, -sh), new THREE.Vector2(sw, -sh), new THREE.Vector2(sw, sh), new THREE.Vector2(-sw, sh)]);
+  const g = new THREE.ExtrudeGeometry(shape, { depth: d - 2 * bv, bevelEnabled: true, bevelThickness: bv, bevelSize: bv, bevelSegments: 1, curveSegments: 1 });
+  g.translate(0, 0, -(d - 2 * bv) / 2);
+  return g;
+}
+
+function wedgeBox(w: number, h: number, d: number, k: number, kz: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const pos = g.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    if (pos.getY(i) > 0) {
+      pos.setX(i, pos.getX(i) * k);
+      pos.setZ(i, pos.getZ(i) + kz);
+    }
+  }
+  return g;
+}
+
 function primGeometry(pr: Prim): THREE.BufferGeometry {
   const [a, b, c] = pr.s;
   let g: THREE.BufferGeometry;
   switch (pr.t) {
     case 'box':
+      g = pr.g ? new THREE.BoxGeometry(a, b, c) : chamferBox(a, b, c);
+      break;
+    case 'flat':
       g = new THREE.BoxGeometry(a, b, c);
+      break;
+    case 'wedge':
+      g = wedgeBox(a, b, c, pr.k ?? 0.6, pr.kz ?? 0);
       break;
     case 'cyl':
       g = new THREE.CylinderGeometry(a, b, c, pr.seg ?? 8);
@@ -84,20 +122,33 @@ function primGeometry(pr: Prim): THREE.BufferGeometry {
   const ng = g.index ? g.toNonIndexed() : g;
   if (ng !== g) g.dispose();
   ng.deleteAttribute('uv');
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...(pr.r ?? [0, 0, 0])));
-  m.compose(new THREE.Vector3(...(pr.p ?? [0, 0, 0])), q, new THREE.Vector3(1, 1, 1));
-  ng.applyMatrix4(m);
   const col = new THREE.Color(pr.c);
   const k = pr.g ? pr.g * 0.62 : 1;
   const n = ng.getAttribute('position').count;
   const arr = new Float32Array(n * 3);
+  // Panel gaps: on chamfered plates, the diagonal bevel faces are darkened so every plate reads as a
+  // separate piece of armour with a dark seam around it.
+  const seam = pr.t === 'box' && !pr.g;
+  let nrm: THREE.BufferAttribute | null = null;
+  if (seam) {
+    ng.computeVertexNormals();
+    nrm = ng.getAttribute('normal') as THREE.BufferAttribute;
+  }
   for (let i = 0; i < n; i++) {
-    arr[i * 3] = col.r * k;
-    arr[i * 3 + 1] = col.g * k;
-    arr[i * 3 + 2] = col.b * k;
+    let kk = k;
+    if (nrm) {
+      const mx = Math.max(Math.abs(nrm.getX(i)), Math.abs(nrm.getY(i)), Math.abs(nrm.getZ(i)));
+      if (mx < 0.97) kk *= 0.42;
+    }
+    arr[i * 3] = col.r * kk;
+    arr[i * 3 + 1] = col.g * kk;
+    arr[i * 3 + 2] = col.b * kk;
   }
   ng.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...(pr.r ?? [0, 0, 0])));
+  m.compose(new THREE.Vector3(...(pr.p ?? [0, 0, 0])), q, new THREE.Vector3(1, 1, 1));
+  ng.applyMatrix4(m);
   return ng;
 }
 
@@ -277,6 +328,10 @@ export class RobotModel {
 
 // ---------- Helpers for building model definitions ----------
 export const box = (s: V3, p: V3, c: number, g?: number, r?: V3): Prim => ({ t: 'box', s, p, c, g, r });
+/** Sharp-edged box (thin strips, trims). */
+export const flat = (s: V3, p: V3, c: number, g?: number, r?: V3): Prim => ({ t: 'flat', s, p, c, g, r });
+/** Tapered block: top face is `k` × as wide and shifted `kz` along z. */
+export const wedge = (s: V3, p: V3, c: number, k = 0.6, kz = 0, r?: V3, g?: number): Prim => ({ t: 'wedge', s, p, c, k, kz, r, g });
 export const cyl = (s: V3, p: V3, c: number, g?: number, r?: V3, seg?: number): Prim => ({ t: 'cyl', s, p, c, g, r, seg });
 export const cone = (r: number, h: number, p: V3, c: number, g?: number, rot?: V3, seg?: number): Prim => ({
   t: 'cone',

@@ -66,18 +66,39 @@ export class Showroom {
     this.scene.add(floor, this.ring, ground, this.sparks);
   }
 
-  setHero(id: string) {
-    if (id === this.heroId) return;
-    this.heroId = id;
+  setHero(id: string, skin = 0) {
+    const key = id + ':' + skin;
+    if (key === this.heroId) return;
+    this.heroId = key;
     this.model?.dispose();
     const h = heroById(id);
-    this.model = new RobotModel(h.model(), h.scale);
+    this.model = new RobotModel(h.model(h.skins[skin]?.pal ?? h.skins[0].pal), h.scale);
     this.model.morph = 0;
     this.target = 0;
     this.morphT = 0;
     this.t = 0;
     this.scene.add(this.model.root);
   }
+
+  /** Dev: `?gallery=enemies|bosses` lines models up on the platform for visual review. */
+  gallery(defs: { def: import('./ModelKit').ModelDef; scale: number }[]) {
+    this.model?.dispose();
+    this.model = null;
+    let x = 0;
+    const widths = defs.map((d) => d.def.height * d.scale * 0.75 + 1);
+    const total = widths.reduce((a, b) => a + b, 0);
+    x = -total / 2;
+    defs.forEach((d, i) => {
+      const m = new RobotModel(d.def, d.scale);
+      m.root.position.x = x + widths[i] / 2;
+      m.root.rotation.y = 0.35;
+      m.update(0);
+      x += widths[i];
+      this.scene.add(m.root);
+    });
+    this.galleryW = total;
+  }
+  galleryW = 0;
 
   setLocked(locked: boolean) {
     if (!this.model) return;
@@ -113,6 +134,11 @@ export class Showroom {
     }
     this.ring.rotation.z += dt * 0.3;
     this.sparks.rotation.y += dt * 0.02;
+    if (this.galleryW) {
+      this.camera.position.set(0, this.galleryW * 0.18, this.galleryW * 0.62);
+      this.camera.lookAt(0, this.galleryW * 0.06, 0);
+      return;
+    }
     this.curOffset += (this.offset - this.curOffset) * Math.min(1, dt * 4);
     const w = window.innerWidth;
     const narrow = w < 760;

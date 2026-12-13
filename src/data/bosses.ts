@@ -278,7 +278,7 @@ export const BOSSES: BossDef[] = [
   },
   {
     name: 'Warlord Vexor',
-    title: 'Supreme commander of the Dreadforge',
+    title: 'Silver siege tyrant of the Dreadforge',
     model: vexorModel,
     scale: 2.4,
     radius: 4,
@@ -286,10 +286,10 @@ export const BOSSES: BossDef[] = [
     baseHp: 3000,
     speed: 7,
     color: 0xff2d55,
-    weak: [[0, 2.65, 0.62]],
-    weakVehicle: [[0, 1.6, 0.5]],
-    muzzles: [[-0.74, 3.05, 2.3]],
-    muzzlesVehicle: [[0, 1.6, 2.9]],
+    weak: [[0, 2.35, 0.86]],
+    weakVehicle: [[0, 1.85, 0.2]],
+    muzzles: [[-1.32, 2.6, 2.2]],
+    muzzlesVehicle: [[-0.1, 2.15, 2.6]],
     phases: [
       ['charge', 'fan', 'mortar', 'slam', 'laser'],
       ['charge', 'fan', 'mortar', 'slam', 'laser', 'summon', 'homing', 'spiral'],

@@ -2,7 +2,6 @@ import { BIOMES } from '../data/biomes';
 import { ENEMIES } from '../data/enemies';
 import { HEROES, heroById } from '../data/heroes';
 import { levelConfig, MAX_LEVEL, type MissionType } from '../data/levels';
-import { UPGRADES } from '../data/upgrades';
 import { heroUnlocked, totalStars, type SaveData } from '../core/Save';
 
 export type Screen = 'title' | 'select' | 'map' | 'brief' | 'shop' | 'pause' | 'settings' | 'victory' | 'defeat' | 'none';
@@ -44,7 +43,6 @@ export interface MenuActions {
   openBrief(n: number): void;
   startLevel(n: number): void;
   openShop(from: Screen): void;
-  buy(id: string): void;
   openSettings(from: Screen): void;
   setSetting(k: string, v: number | string | boolean): void;
   resetProgress(): void;
@@ -111,7 +109,6 @@ export class Menus {
       case 'brief': return A.openBrief(Number(arg));
       case 'start': return A.startLevel(Number(arg));
       case 'shop': return A.openShop(this.current);
-      case 'buy': return A.buy(arg);
       case 'settings': return A.openSettings(this.current);
       case 'reset':
         if (confirm('Reset ALL progress (levels, stars, XP, upgrades)?')) A.resetProgress();
@@ -182,7 +179,7 @@ export class Menus {
 
       case 'select': {
         const h = HEROES[this.selIndex];
-        const unlocked = heroUnlocked(d, h.unlockAfter);
+        const unlocked = heroUnlocked(d, h);
         const bar = (label: string, v: number) => `<div class="stat"><label>${label}</label><div class="sbar"><div style="width:${v * 100}%;background:${h.color}"></div></div></div>`;
         return `<div class="select-wrap">
           <div class="sel-head"><button class="btn ghost" data-act="back">◀ BACK</button><h2>CHOOSE YOUR HERO</h2>${this.wallet(d)}</div>
@@ -192,15 +189,15 @@ export class Menus {
             <div class="sel-card panel ${unlocked ? '' : 'locked'}">
               <div class="hero-title" style="color:${h.color}">${h.name}</div>
               <div class="hero-sub">${h.title} · ${h.vehicleName}</div>
-              <p>${h.blurb}</p>
+              <p>${h.bio}</p>
               ${bar('HEALTH', h.bars.hp)}${bar('SPEED', h.bars.speed)}${bar('POWER', h.bars.power)}${bar('RANGE', h.bars.range)}
               <ul class="kit">
                 <li><b>Melee</b> ${h.melee.name}</li>
                 <li><b>Ranged</b> ${h.ranged.name}${h.ranged.vehicle ? ' (also in vehicle mode)' : ''}</li>
-                <li><b>Special</b> ${h.special.name} <small>(${h.special.cost} energy)</small> — ${h.special.desc}</li>
+                ${h.actives.map((a) => `<li><b>${a.name}</b> <small>(${a.cost} energy)</small> — ${a.desc}</li>`).join('')}
                 ${h.flies ? '<li><b>Flight</b> Flies in vehicle mode (Space up, C down)</li>' : ''}
               </ul>
-              ${unlocked ? '' : `<div class="lock-msg">🔒 Clear level ${h.unlockAfter} to unlock</div>`}
+              ${unlocked ? '' : `<div class="lock-msg">🔒 Reach level ${h.unlockLevel} to unlock</div>`}
             </div>
             <button class="arrow" data-act="nextHero">›</button>
           </div>
@@ -257,27 +254,6 @@ export class Menus {
           <p class="tip">★ clear · ★ finish above 50% HP · ★ beat the par time</p>
           <div class="row"><button class="btn ghost" data-act="map">BACK</button><button class="btn primary big" data-act="start" data-arg="${n}">DEPLOY</button></div>
         </div></div>`;
-      }
-
-      case 'shop': {
-        const cards = UPGRADES.map((u) => {
-          const r = d.upgrades[u.id];
-          const maxed = r >= u.max;
-          const cost = u.cost(r);
-          const afford = d.xp >= cost.xp && d.cores >= cost.cores;
-          const pips = u.max > 1 ? `<div class="pips">${Array.from({ length: u.max }, (_, i) => `<i class="${i < r ? 'on' : ''}"></i>`).join('')}</div>` : '';
-          return `<div class="panel up-card ${maxed ? 'maxed' : ''}">
-            <div class="up-icon">${u.icon}</div>
-            <div class="up-main"><b>${u.name}</b><small>${u.desc}</small>${pips}</div>
-            <div class="up-buy">${maxed ? '<span class="owned">' + (u.max > 1 ? 'MAX' : 'OWNED') + '</span>' : `<div class="up-eff">${u.effect(r)}</div>
-              <button class="btn ${afford ? 'primary' : 'disabled'}" data-act="buy" data-arg="${u.id}">${cost.xp} XP · ${cost.cores} ◆</button>`}</div>
-          </div>`;
-        }).join('');
-        return `<div class="shop-wrap">
-          <div class="sel-head"><button class="btn ghost" data-act="back">◀ BACK</button><h2>UPGRADE BAY</h2>${this.wallet(d)}</div>
-          <p class="sub">Upgrades apply to every hero. Earn XP and Spark Cores (◆) by completing levels — better stars, bigger rewards.</p>
-          <div class="up-list">${cards}</div>
-        </div>`;
       }
 
       case 'pause':

@@ -310,3 +310,4 @@ body.is-touch .hint { display: none; }
 }
 /* the keyboard controls list is useless on a phone */
 body.is-touch .pause .controls { display: none; }
+.b-sp2 { right: calc(262px + env(safe-area-inset-right)); bottom: 96px; font-size: 20px; opacity: .55; } .b-sp2.ready { opacity: 1; border-color: #c08aff; box-shadow: 0 0 16px #c08aff; }

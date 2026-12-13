@@ -4,7 +4,7 @@ import { angleDiff } from '../core/math';
 import { Rng, rand } from '../core/Rng';
 import { BIOMES } from '../data/biomes';
 import { ENEMIES, type EnemyType } from '../data/enemies';
-import { heroById } from '../data/heroes';
+import { heroById, type HeroId } from '../data/heroes';
 import type { LevelConfig } from '../data/levels';
 import { PlayerCombat } from '../entities/Combat';
 import { Enemy, type EnemyOpts } from '../entities/Enemy';
@@ -20,8 +20,8 @@ const _w = new THREE.Vector3();
 const _u = new THREE.Vector3();
 
 /** Spawn weights: newer, stronger types appear less often. */
-const WEIGHT: Record<EnemyType, number> = { grunt: 1, sniper: 0.55, swarm: 0.35, brute: 0.35, bomber: 0.35, stalker: 0.4, warden: 0.2, juggernaut: 0.18 };
-const MAX_OF: Partial<Record<EnemyType, number>> = { warden: 2, juggernaut: 2, sniper: 4, bomber: 3 };
+const WEIGHT: Record<EnemyType, number> = { grunt: 1, sniper: 0.55, swarm: 0.35, brute: 0.35, bomber: 0.35, stalker: 0.4, warden: 0.2, juggernaut: 0.18, raider: 0.3 };
+const MAX_OF: Partial<Record<EnemyType, number>> = { warden: 2, juggernaut: 2, sniper: 4, bomber: 3, raider: 4 };
 
 /** One run of one level: world + entities + rules. Created per attempt, disposed afterwards. */
 export class Level {
@@ -78,7 +78,7 @@ export class Level {
     this.world = new World(cfg.arenaSize, biome, cfg.seed, clear);
     game.renderer.applyBiome(biome);
     game.renderer.scene.add(this.world.group);
-    this.player = new Player(heroById(heroId), game.playerStats());
+    this.player = new Player(heroById(heroId), game.playerStats(heroId as HeroId), game.skinOf(heroId as HeroId));
     this.player.spawn(this.spawn.x, this.spawn.z, 0);
     game.renderer.scene.add(this.player.model.root);
     this.combat = new PlayerCombat(this.player, this);
@@ -111,6 +111,33 @@ export class Level {
     this.mission?.setup(this);
   }
   coresCollected = 0;
+  critCount = 0;
+  skillsUsed = 0;
+  transforms = 0;
+  /** Where enemies think the player is while cloaked. */
+  readonly decoy: Hittable = { pos: new THREE.Vector3(), radius: 0.5, height: 3, alive: true, takeHit: () => 0, untargetable: true };
+
+  /** Phase Cloak: enemies keep attacking the spot where the hero vanished. */
+  loseTrack() {
+    this.decoy.pos.copy(this.player.pos);
+  }
+
+  /** Restore Pulse: repair objectives (convoy, beacon, turrets…) near the hero. */
+  healAllies(pos: THREE.Vector3, r: number, amount: number) {
+    for (const t of [...this.extraFriendlies, ...this.friendlies]) {
+      if (t === this.playerTarget || !t.alive) continue;
+      const h = t as Hittable & { heal?: (n: number) => void };
+      if (h.heal && Math.hypot(t.pos.x - pos.x, t.pos.z - pos.z) < r + t.radius) {
+        h.heal(amount * 2);
+        this.fx.number(_v.copy(t.pos).setY(t.pos.y + t.height + 1), amount * 2, 'heal');
+      }
+    }
+  }
+
+  onSkill(i: number) {
+    this.skillsUsed++;
+    this.hud?.skillUsed(i);
+  }
 
   /** Called once when gameplay starts. */
   begin() {
@@ -448,8 +475,10 @@ export class Level {
           break;
         }
     }
-    if (crit) dmg *= 2.5;
     const isPlayer = t === this.playerTarget;
+    // player crits: a base chance plus hero passives
+    if (!isPlayer && !crit && Math.random() < this.player.stats.crit) crit = true;
+    if (crit) dmg *= isPlayer ? 2.5 : 2;
     const dealt = t.takeHit({ ...info, dmg, crit });
     if (!isPlayer && dealt > 0) {
       const blocked = t.hitColor === 0xb04dff;
@@ -459,6 +488,9 @@ export class Level {
       if (info.kind === 'melee' || info.kind === 'ram') this.shake(crit ? 0.22 : 0.12);
       this.audio.sfx(crit ? 'crit' : blocked ? 'block' : info.kind === 'melee' ? 'hitMelee' : 'hit', at);
       if (info.kind === 'ranged') this.player.energy = Math.min(this.player.maxEnergy, this.player.energy + 0.8);
+      const ls = this.player.stats.lifesteal;
+      if (ls > 0 && !this.player.dead) this.player.hp = Math.min(this.player.maxHp, this.player.hp + dealt * ls);
+      if (crit) this.critCount++;
     }
     return dealt;
   }
@@ -466,7 +498,18 @@ export class Level {
   damagePlayer(amount: number, from: THREE.Vector3 | null, hazard = false, knock = 0): number {
     const p = this.player;
     if (p.invuln > 0 || p.dead || this.game.state !== 'playing') return 0;
-    const dmg = amount * (1 - p.hero.armor) * (p.isVehicle ? 0.85 : 1);
+    let dmg = amount * Math.max(0.15, 1 - p.hero.armor - p.stats.armor) * (p.isVehicle ? 0.85 : 1);
+    if (p.auraT > 0) dmg *= 1 - p.auraDr;
+    if (p.shieldHp > 0 && !hazard) {
+      const absorbed = Math.min(p.shieldHp, dmg);
+      p.shieldHp -= absorbed;
+      dmg -= absorbed;
+      this.fx.ring(_v.copy(p.pos).setY(p.pos.y + 1.5), 0xff8ae0, 1.5, 2.8, 0.18);
+      if (dmg <= 0) {
+        this.audio.sfx('block');
+        return 0;
+      }
+    }
     p.hp = Math.max(0, p.hp - dmg);
     p.hurtT = 0.35;
     this.damageTaken += dmg;
@@ -551,6 +594,7 @@ export class Level {
 
   // ================================================================== targeting helpers
   chooseTarget(e: Enemy): Hittable {
+    if (this.player.cloakT > 0) return this.decoy;
     const obj = this.objectiveTarget;
     if (e.objectiveFocus && obj && obj.alive) {
       const dp = Math.hypot(this.player.pos.x - e.pos.x, this.player.pos.z - e.pos.z);
@@ -649,6 +693,7 @@ export class Level {
 
   // ================================================================== hooks
   onTransform(p: Player) {
+    this.transforms++;
     this.fx.burst(_v.copy(p.pos).setY(1.5), 0x66e6ff, 26, 8, 0.2, 0.5, 6);
     this.fx.ring(p.pos, 0x66e6ff, 0.5, 4, 0.35);
     this.audio.sfx(p.mode === 'vehicle' ? 'transformOut' : 'transformIn');
@@ -685,7 +730,7 @@ export class Level {
   }
   onEnemyKilled(e: Enemy) {
     this.kills++;
-    this.xpEarned += e.def.xp * (e.mini ? 10 : e.elite ? 2 : 1);
+    this.xpEarned += e.def.xp * (e.mini ? 10 : e.elite ? 2 : 1) * this.player.stats.xpMul;
     _v.copy(e.pos).setY(e.pos.y + e.height * 0.5);
     this.fx.explosion(_v, e.radius * (e.mini ? 2.2 : 1.6), 0xff7a30);
     this.fx.chunks(_v, 0x3a3d45, e.mini ? 24 : 8, 10, 0.4 * e.radius);

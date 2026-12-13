@@ -11,11 +11,24 @@ const GRAVITY = 30;
 export interface PlayerStats {
   hpMul: number;
   dmgMul: number;
+  meleeMul: number;
+  rangedMul: number;
   speedMul: number;
+  vehicleMul: number;
   energyMul: number;
+  regenMul: number;
+  armor: number;
+  crit: number;
+  lifesteal: number;
+  /** Skill cooldown multiplier (lower = faster). */
+  cdMul: number;
+  dodgeMul: number;
+  xpMul: number;
+  radarMul: number;
   combo4: boolean;
   aerial: boolean;
   spin: boolean;
+  rank: number;
 }
 
 /** The player-controlled hero: robot mode (fight) and vehicle mode (travel / ram). */
@@ -47,11 +60,24 @@ export class Player {
   /** Seconds of damage-taken flash for HUD vignette. */
   hurtT = 0;
   readonly aim = new THREE.Vector3(0, 0, 1);
+  /** Active-skill cooldowns (seconds left) and their full lengths. */
+  readonly cd: [number, number] = [0, 0];
+  readonly cdMax: [number, number] = [1, 1];
+  /** Overshield HP / seconds left. */
+  shieldHp = 0;
+  shieldMax = 0;
+  shieldT = 0;
+  /** Aura: damage reduction while auraT > 0. */
+  auraT = 0;
+  auraDr = 0;
+  /** Cloak: enemies lose track while cloakT > 0. */
+  cloakT = 0;
+  private idleT = 0;
   private _f = new THREE.Vector3();
   private _n = new THREE.Vector3();
 
-  constructor(readonly hero: HeroDef, readonly stats: PlayerStats) {
-    this.model = new RobotModel(hero.model(), hero.scale);
+  constructor(readonly hero: HeroDef, readonly stats: PlayerStats, skin = 0) {
+    this.model = new RobotModel(hero.model((hero.skins[skin] ?? hero.skins[0]).pal), hero.scale);
     this.radius = 0.9 * hero.scale;
     this.maxHp = Math.round(hero.hp * stats.hpMul);
     this.hp = this.maxHp;
@@ -112,6 +138,16 @@ export class Player {
     if (this.invuln > 0) this.invuln -= dt;
     if (this.hurtT > 0) this.hurtT -= dt;
     if (this.dodgeCd > 0) this.dodgeCd -= dt;
+    for (let i = 0; i < 2; i++) if (this.cd[i] > 0) this.cd[i] = Math.max(0, this.cd[i] - dt);
+    if (this.shieldT > 0) {
+      this.shieldT -= dt;
+      if (this.shieldT <= 0) this.shieldHp = 0;
+    }
+    if (this.auraT > 0) this.auraT -= dt;
+    if (this.cloakT > 0) {
+      this.cloakT -= dt;
+      this.model.setOpacity(this.cloakT > 0 ? 0.28 : 1);
+    }
 
     // ---- transform
     if (input.consume('transform')) this.toggleTransform(level);
@@ -169,7 +205,7 @@ export class Player {
     }
 
     // ---- energy regen
-    this.energy = Math.min(this.maxEnergy, this.energy + 5 * this.stats.energyMul * dt);
+    this.energy = Math.min(this.maxEnergy, this.energy + 5 * this.stats.regenMul * dt);
 
     this.animate(dt);
     this.model.root.position.copy(this.pos);
@@ -203,7 +239,7 @@ export class Player {
     }
     if (input.consume('dodge') && this.dodgeCd <= 0 && !this.transforming) {
       this.dodgeT = 0.42;
-      this.dodgeCd = 0.7;
+      this.dodgeCd = 0.7 * this.stats.dodgeMul;
       this.invuln = Math.max(this.invuln, 0.34);
       if (wishLen > 0.1) this.dodgeDir.set(wx / wishLen, 0, wz / wishLen);
       else this.forward(this.dodgeDir);
@@ -213,7 +249,7 @@ export class Player {
   }
 
   private updateVehicle(dt: number, input: Input, level: Level, wx: number, wz: number, wishLen: number, run: boolean) {
-    const maxS = this.hero.vehicleSpeed * this.stats.speedMul * (run ? 1.25 : 1);
+    const maxS = this.hero.vehicleSpeed * this.stats.vehicleMul * (run ? 1.25 : 1);
     let throttle = input.moveY;
     let steer = input.moveX;
     if (input.isTouch && wishLen > 0.1) {
@@ -246,7 +282,7 @@ export class Player {
   }
 
   private updateFlying(dt: number, input: Input, level: Level, wx: number, wz: number, wishLen: number, run: boolean) {
-    const maxS = this.hero.vehicleSpeed * this.stats.speedMul * (run ? 1.3 : 1);
+    const maxS = this.hero.vehicleSpeed * this.stats.vehicleMul * (run ? 1.3 : 1);
     let throttle = input.moveY, steer = input.moveX;
     if (input.isTouch && wishLen > 0.1) {
       const want = Math.atan2(wx, wz);
@@ -300,15 +336,30 @@ export class Player {
         m.ch.armL.z = damp(m.ch.armL.z, 0.5, 10, dt);
         m.ch.armR.z = damp(m.ch.armR.z, -0.5, 10, dt);
       } else {
+        // walk → run: bigger stride, forward lean, pumping arms; idle: breathing + glance around
         const amp = clamp(sp / 10, 0, 1);
+        const runK = clamp((sp - this.hero.walk) / (this.hero.run - this.hero.walk + 0.01), 0, 1);
         this.phase += dt * (4 + sp * 0.9);
         const s = Math.sin(this.phase);
-        m.ch.legL.set(s * 0.8 * amp, 0, 0);
-        m.ch.legR.set(-s * 0.8 * amp, 0, 0);
-        m.ch.armL.set(-s * 0.6 * amp, 0, 0.08);
-        m.ch.armR.set(s * 0.6 * amp, 0, -0.08);
-        m.bob = Math.abs(Math.cos(this.phase)) * 0.1 * amp + Math.sin(performance.now() * 0.002) * 0.02;
-        m.ch.head.y = 0;
+        m.ch.legL.set(s * (0.8 + runK * 0.35) * amp, 0, 0);
+        m.ch.legR.set(-s * (0.8 + runK * 0.35) * amp, 0, 0);
+        m.ch.armL.set(-s * (0.6 + runK * 0.4) * amp - runK * 0.35, 0, 0.08);
+        m.ch.armR.set(s * (0.6 + runK * 0.4) * amp - runK * 0.35, 0, -0.08);
+        m.inner.rotation.x = runK * 0.16 * amp;
+        if (sp < 0.5) {
+          this.idleT += dt;
+          const br = Math.sin(this.idleT * 1.8);
+          m.bob = br * 0.035;
+          m.ch.armL.z = 0.1 + br * 0.03;
+          m.ch.armR.z = -0.1 - br * 0.03;
+          m.ch.head.y = Math.sin(this.idleT * 0.45) * 0.35 * clamp((this.idleT - 2) / 2, 0, 1);
+          m.ch.torso.y = Math.sin(this.idleT * 0.45) * 0.08;
+        } else {
+          this.idleT = 0;
+          m.bob = Math.abs(Math.cos(this.phase)) * (0.1 + runK * 0.06) * amp;
+          m.ch.head.y = damp(m.ch.head.y, 0, 8, dt);
+          m.ch.torso.y = Math.sin(this.phase) * 0.08 * runK;
+        }
       }
     }
     if (m.morph > 0.5) {

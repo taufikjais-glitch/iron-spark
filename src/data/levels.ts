@@ -20,6 +20,7 @@ export const ENEMY_UNLOCKS: { chapter: number; type: EnemyType; fromLevel?: numb
   { chapter: 4, type: 'bomber' },
   { chapter: 5, type: 'stalker' },
   { chapter: 6, type: 'warden' },
+  { chapter: 7, type: 'raider' },
   { chapter: 8, type: 'juggernaut' },
 ];
 

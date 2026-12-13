@@ -5,6 +5,7 @@ import type { Input } from '../core/Input';
 import type { Level } from '../world/Level';
 import type { Player } from './Player';
 import type { Hittable } from './types';
+import type { ActiveSkill } from '../data/heroes';
 
 interface Step {
   dur: number;
@@ -44,7 +45,9 @@ export class PlayerCombat {
   private spinT = 0;
   private slamPending: 'none' | 'aerial' | 'special' = 'none';
   private wasGround = true;
-  private special: { kind: string; t: number; n: number } | null = null;
+  private special: { sk: ActiveSkill; t: number; n: number; dir: THREE.Vector3 } | null = null;
+  /** Index of the skill being used (HUD flash). */
+  lastSkill = -1;
   private trailT = 0;
 
   constructor(private p: Player, private level: Level) {}
@@ -61,8 +64,21 @@ export class PlayerCombat {
     return this.shootPose > 0 && this.step < 0;
   }
 
+  /** Bonus multiplier while cloaked (Phase Cloak): the first hits out of stealth hit hard. */
+  private cloakMul() {
+    return this.p.cloakT > 0 ? 1.6 : 1;
+  }
   private dmg(mul: number) {
-    return this.p.hero.melee.dmg * mul * this.p.stats.dmgMul;
+    const s = this.p.stats;
+    return this.p.hero.melee.dmg * mul * s.dmgMul * s.meleeMul * this.cloakMul();
+  }
+  private rdmg(mul: number) {
+    const s = this.p.stats;
+    return this.p.hero.ranged.dmg * mul * s.dmgMul * s.rangedMul * this.cloakMul();
+  }
+  /** Skill damage grows 8% per hero rank. */
+  private skillMul() {
+    return 1 + (this.p.stats.rank - 1) * 0.08;
   }
 
   update(dt: number, input: Input) {
@@ -147,16 +163,30 @@ export class PlayerCombat {
     }
     input.consume('shoot');
 
-    // ---------------- special
-    if (input.consume('special') && !this.special && !p.dead && !p.transforming) {
-      const sp = p.hero.special;
-      const vehicleOk = sp.kind === 'barrage';
-      if ((robot || vehicleOk) && p.energy >= sp.cost) {
-        p.energy -= sp.cost;
-        this.startSpecial(sp.kind);
-      } else if (p.energy < sp.cost) L.hud?.flashEnergy();
+    // ---------------- active skills (Q / R, or the two skill buttons)
+    for (let i = 0; i < 2; i++) {
+      if (!input.consume(i === 0 ? 'special' : 'special2')) continue;
+      if (this.special || p.dead || p.transforming) continue;
+      const sk = p.hero.actives[i];
+      if (!(robot || (p.mode === 'vehicle' && sk.p.vehicle))) continue;
+      if (p.cd[i] > 0) {
+        L.hud?.flashSkill(i);
+        continue;
+      }
+      if (p.energy < sk.cost) {
+        L.hud?.flashEnergy();
+        L.hud?.flashSkill(i);
+        continue;
+      }
+      p.energy -= sk.cost;
+      p.cdMax[i] = sk.cd * p.stats.cdMul;
+      p.cd[i] = p.cdMax[i];
+      this.lastSkill = i;
+      L.onSkill(i);
+      this.startSpecial(sk);
     }
     if (this.special) this.updateSpecial(dt);
+    this.updateAura(dt);
 
     this.pose(dt);
   }
@@ -218,7 +248,7 @@ export class PlayerCombat {
       dir.copy(aim.pos).setY(aim.pos.y + aim.height * 0.55).sub(_o).normalize();
     } else if (veh) dir.copy(_d);
     else L.cameraAimDir(_o, dir);
-    const dmg = r.dmg * p.stats.dmgMul;
+    const dmg = this.rdmg(1);
     switch (r.kind) {
       case 'cannon':
         L.projectiles.spawn({ pos: _o, vel: dir.multiplyScalar(r.speed), dmg, team: 'player', size: 1.4, color: 0x66e6ff, knock: 5 });
@@ -236,6 +266,24 @@ export class PlayerCombat {
         L.audio.sfx('missile');
         break;
       }
+      case 'rifle':
+        L.projectiles.spawn({ pos: _o, vel: dir.multiplyScalar(r.speed), dmg, team: 'player', size: 1.1, color: 0x2af0ff, knock: 7, life: 1.2 });
+        L.fx.beam(_o, _v.copy(_o).addScaledVector(dir, 6), 0x2af0ff, 0.08, 0.5);
+        L.audio.sfx('heavyCannon');
+        L.shake(0.08);
+        break;
+      case 'flame': {
+        for (let i = 0; i < 2; i++) {
+          const v = _v.copy(dir).add(_r.set(rand(-0.12, 0.12), rand(-0.06, 0.08), rand(-0.12, 0.12))).normalize().multiplyScalar(r.speed * rand(0.85, 1.1));
+          L.projectiles.spawn({ pos: _o, vel: v, dmg: dmg * 0.5, team: 'player', size: 1.3, color: i ? 0xffb030 : 0xff5a1a, knock: 0.6, life: 0.36 });
+        }
+        if (Math.random() < 0.4) L.audio.sfx('sizzle');
+        break;
+      }
+      case 'beam':
+        L.projectiles.spawn({ pos: _o, vel: dir.multiplyScalar(r.speed), dmg, team: 'player', size: 0.8, color: 0xff5ad6, knock: 1 });
+        L.audio.sfx('blaster');
+        break;
       case 'heavy':
         L.projectiles.spawn({ pos: _o, vel: dir.multiplyScalar(r.speed), dmg, team: 'player', kind: 'shell', size: 2.2, color: 0xb8ff60, splash: r.splash, knock: 14, life: 2 });
         if (!veh) p.vel.addScaledVector(_d, -4);
@@ -246,101 +294,240 @@ export class PlayerCombat {
     L.fx.flash(_o, 0xaaf0ff, 0.15, 0.6, 0.08);
   }
 
-  // ------------------------------------------------------------------ specials
-  private startSpecial(kind: string) {
+  // ------------------------------------------------------------------ active skills
+  private startSpecial(sk: ActiveSkill) {
     const p = this.p;
     const L = this.level;
-    this.special = { kind, t: 0, n: 0 };
+    const q = sk.p;
+    const col = q.color ?? 0x55e6ff;
+    this.special = { sk, t: 0, n: 0, dir: new THREE.Vector3() };
     this.hitSet.clear();
     L.audio.sfx('special');
-    switch (kind) {
-      case 'shieldBash': {
-        const t = L.meleeAssist(p.pos, 14);
-        if (t) p.yaw = Math.atan2(t.pos.x - p.pos.x, t.pos.z - p.pos.z);
-        p.invuln = Math.max(p.invuln, 0.7);
+    // face the nearest target (or the aim direction)
+    const t = L.meleeAssist(p.pos, sk.kind === 'charge' ? 16 : 12);
+    if (t && sk.kind !== 'lance') p.yaw = Math.atan2(t.pos.x - p.pos.x, t.pos.z - p.pos.z);
+    else if (Math.hypot(p.aim.x, p.aim.z) > 0.1) p.yaw = Math.atan2(p.aim.x, p.aim.z);
+    p.forward(this.special.dir);
+    switch (sk.kind) {
+      case 'charge':
+        p.invuln = Math.max(p.invuln, (q.dur ?? 0.5) + 0.1);
         break;
-      }
-      case 'dash':
-        if (Math.hypot(p.aim.x, p.aim.z) > 0.1) p.yaw = Math.atan2(p.aim.x, p.aim.z);
-        p.invuln = Math.max(p.invuln, 0.45);
-        break;
-      case 'slam':
+      case 'leap':
         if (p.onGround) p.vel.y = 13;
         else p.vel.y = -30;
         this.slamPending = 'special';
         this.wasGround = false;
         p.invuln = Math.max(p.invuln, 0.5);
         break;
+      case 'aura':
+        p.auraT = q.dur ?? 6;
+        p.auraDr = q.dr ?? 0.4;
+        L.fx.ring(p.pos, col, 0.4, (q.r ?? 5) * 1.3, 0.5);
+        break;
+      case 'shield':
+        p.shieldMax = p.shieldHp = p.maxHp * (q.amount ?? 0.5);
+        p.shieldT = q.dur ?? 8;
+        L.fx.ring(_v.copy(p.pos).setY(p.pos.y + 1.5), col, 0.4, 4, 0.4);
+        L.banner(`${sk.name} · +${Math.round(p.shieldHp)} shield`, 'info', 1.6);
+        this.special = null;
+        break;
+      case 'cloak':
+        p.cloakT = q.dur ?? 5;
+        L.fx.burst(_v.copy(p.pos).setY(p.pos.y + 1.6), 0x2af0ff, 24, 6, 0.3, 0.5);
+        L.loseTrack();
+        this.special = null;
+        break;
+      case 'heal': {
+        const amt = p.maxHp * (q.amount ?? 0.3) * this.skillMul();
+        p.hp = Math.min(p.maxHp, p.hp + amt);
+        L.healAllies(p.pos, q.r ?? 12, amt);
+        L.fx.ring(p.pos, col, 0.4, (q.r ?? 12) * 1.1, 0.6);
+        L.fx.burst(_v.copy(p.pos).setY(p.pos.y + 1.5), col, 30, 6, 0.35, 0.7);
+        L.fx.number(_v.copy(p.pos).setY(p.pos.y + 3.4), amt, 'heal');
+        this.special = null;
+        break;
+      }
     }
   }
 
   private updateSpecial(dt: number) {
     const s = this.special!;
+    const q = s.sk.p;
     const p = this.p;
     const L = this.level;
+    const col = q.color ?? 0x55e6ff;
+    const sm = this.skillMul();
     s.t += dt;
     p.forward(_d);
-    switch (s.kind) {
-      case 'shieldBash': {
-        p.force(_d.x * 27, _d.z * 27, dt * 1.5);
-        _o.copy(p.pos).addScaledVector(_d, 1.8).setY(p.pos.y + 1.6);
-        L.fx.burst(_o, 0x66d9ff, 3, 4, 0.25, 0.2, 0);
-        if (Math.random() < 0.3) L.fx.flash(_o, 0x55c8ff, 1.2, 1.8, 0.1);
+    switch (s.sk.kind) {
+      case 'charge': {
+        const sp = q.speed ?? 30;
+        p.force(_d.x * sp, _d.z * sp, dt * 1.5);
+        if (q.blink) {
+          p.model.setOpacity(0.35);
+          for (let i = 0; i < 4; i++) L.fx.trail(_v.set(p.pos.x + rand(-0.6, 0.6), p.pos.y + rand(0.5, 3), p.pos.z + rand(-0.6, 0.6)), col, 0.3, 0.35);
+        } else {
+          _o.copy(p.pos).addScaledVector(_d, 1.8).setY(p.pos.y + 1.6);
+          L.fx.burst(_o, col, 3, 4, 0.25, 0.2, 0);
+          if (Math.random() < 0.3) L.fx.flash(_o, col, 1.2, 1.8, 0.1);
+        }
         for (const t of L.hostiles) {
           if (!t.alive || this.hitSet.has(t)) continue;
-          if (t.pos.distanceTo(_o) > 2.8 + t.radius) continue;
+          if (Math.hypot(t.pos.x - p.pos.x - _d.x * 1.4, t.pos.z - p.pos.z - _d.z * 1.4) > 2.8 + t.radius) continue;
           this.hitSet.add(t);
-          L.hit(t, { dmg: this.dmg(2), from: p.pos, kind: 'special', knock: 24, stun: 1.2, stop: 0.07 }, _v.copy(t.pos).setY(t.pos.y + 1.5));
+          L.hit(t, { dmg: this.dmg((q.dmg ?? 2) * sm), from: p.pos, kind: 'special', knock: q.knock ?? 10, stun: q.stun, stop: 0.06 }, _v.copy(t.pos).setY(t.pos.y + 1.5));
         }
-        if (s.t > 0.6) this.special = null;
-        break;
-      }
-      case 'dash': {
-        p.force(_d.x * 58, _d.z * 58, dt * 1.5);
-        p.model.setOpacity(0.35);
-        for (let i = 0; i < 4; i++) L.fx.trail(_v.set(p.pos.x + rand(-0.6, 0.6), p.pos.y + rand(0.5, 3), p.pos.z + rand(-0.6, 0.6)), 0x8fdcff, 0.3, 0.35);
-        for (const t of L.hostiles) {
-          if (!t.alive || this.hitSet.has(t)) continue;
-          if (t.pos.distanceTo(p.pos) > 2.6 + t.radius) continue;
-          this.hitSet.add(t);
-          L.hit(t, { dmg: this.dmg(1.7), from: p.pos, kind: 'special', knock: 6, stun: 0.6, stop: 0.04 }, _v.copy(t.pos).setY(t.pos.y + 1.5));
-        }
-        if (s.t > 0.26) {
+        if (s.t > (q.dur ?? 0.5)) {
           this.special = null;
-          p.model.setOpacity(1);
-          // lightning discharge at the end of the dash
-          L.playerAoe(p.pos, 4.5, this.dmg(0.8), 8, 0, 'special');
-          L.fx.ring(p.pos, 0x8fdcff, 0.3, 5, 0.3);
+          if (q.blink) {
+            p.model.setOpacity(p.cloakT > 0 ? 0.28 : 1);
+            L.playerAoe(p.pos, 4.5, this.dmg(0.8 * sm), 8, 0, 'special');
+            L.fx.ring(p.pos, col, 0.3, 5, 0.3);
+          }
         }
         break;
       }
-      case 'barrage': {
-        const iv = 0.06;
-        while (s.n < 10 && s.t >= s.n * iv) {
-          const targets = L.hostilesByDistance(p.pos, 70);
-          const tgt = targets.length ? targets[s.n % targets.length] : null;
-          _o.copy(p.pos).setY(p.pos.y + 2.6);
-          _r.set(-_d.z, 0, _d.x).multiplyScalar(rand(-1, 1));
-          const v = _v.copy(_d).add(_r).setY(rand(0.6, 1.2)).normalize().multiplyScalar(26);
-          L.projectiles.spawn({ pos: _o, vel: v, dmg: p.hero.ranged.dmg * 1.3 * p.stats.dmgMul, team: 'player', kind: 'missile', size: 1.1, color: 0xffd0a0, splash: 3, target: tgt, turn: 4, life: 3.5, knock: 6 });
-          L.audio.sfx('missile');
+      case 'pulse': {
+        const ticks = q.ticks ?? 1;
+        const dur = q.dur ?? 0;
+        const r = q.r ?? 6;
+        while (s.n < ticks && s.t >= (ticks > 1 ? (s.n / (ticks - 1)) * dur : 0)) {
+          L.playerAoe(p.pos, r, this.dmg((q.dmg ?? 1) * sm), q.knock ?? 8, q.launch ?? 0, 'special');
+          L.fx.ring(p.pos, col, 0.4, r * 1.2, 0.4);
+          if (ticks === 1) {
+            L.fx.ring(p.pos, 0xffffff, 0.25, r * 0.8, 0.3);
+            L.fx.burst(_v.copy(p.pos).setY(0.3), col, 40, 16, 0.3, 0.6);
+            L.fx.chunks(p.pos, 0x6a5a4a, 12, 12);
+            L.shake(0.6, p.pos);
+            L.hitStop(0.08);
+            L.audio.sfx('slam', p.pos);
+          } else L.audio.sfx('whoosh');
           s.n++;
         }
-        if (s.n >= 10) this.special = null;
+        if (ticks > 1) {
+          p.model.inner.rotation.y = (s.t / Math.max(0.01, dur)) * Math.PI * 4;
+          for (let i = 0; i < 2; i++) L.fx.trail(_v.set(p.pos.x + rand(-r * 0.6, r * 0.6), p.pos.y + 1.5, p.pos.z + rand(-r * 0.6, r * 0.6)), col, 0.25, 0.25);
+        }
+        if (s.n >= ticks) this.special = null;
         break;
       }
-      case 'slam': {
+      case 'leap': {
         if (p.vel.y < 4 && !p.onGround && this.slamPending === 'special') p.vel.y = Math.min(p.vel.y, -32);
         if (this.slamPending === 'none' || s.t > 2) this.special = null;
         this.trailT -= dt;
         if (this.trailT <= 0) {
           this.trailT = 0.03;
-          L.fx.trail(_v.copy(p.pos).setY(p.pos.y + 1), 0x9dff3a, 0.4, 0.3);
+          L.fx.trail(_v.copy(p.pos).setY(p.pos.y + 1), col, 0.4, 0.3);
         }
         break;
       }
+      case 'volley': {
+        const n = q.n ?? 8;
+        const iv = q.proj === 'shell' ? 0.14 : 0.06;
+        while (s.n < n && s.t >= s.n * iv) {
+          const targets = L.hostilesByDistance(p.pos, 70);
+          const tgt = targets.length ? targets[s.n % targets.length] : null;
+          _o.copy(p.pos).setY(p.pos.y + 2.8);
+          if (q.proj === 'shell') {
+            // high-arc shell that lands on the target
+            const tx = tgt ? tgt.pos.x : p.pos.x + _d.x * 20 + rand(-4, 4);
+            const tz = tgt ? tgt.pos.z : p.pos.z + _d.z * 20 + rand(-4, 4);
+            const dx = tx - _o.x, dz = tz - _o.z;
+            const T = 1.1;
+            const v = _v.set(dx / T, 15 * T * 0.5 + (0 - _o.y) / T, dz / T);
+            L.projectiles.spawn({ pos: _o, vel: v, dmg: this.rdmg((q.dmg ?? 1) * sm), team: 'player', kind: 'shell', size: 2, color: col, splash: 5, knock: 12, life: 3, gravity: 15 });
+            L.audio.sfx('heavyCannon');
+          } else {
+            _r.set(-_d.z, 0, _d.x).multiplyScalar(rand(-1, 1));
+            const v = _v.copy(_d).add(_r).setY(rand(0.6, 1.2)).normalize().multiplyScalar(26);
+            L.projectiles.spawn({ pos: _o, vel: v, dmg: this.rdmg((q.dmg ?? 1) * sm), team: 'player', kind: 'missile', size: 1.1, color: 0xffd0a0, splash: 3, target: tgt, turn: 4, life: 3.5, knock: 6 });
+            L.audio.sfx('missile');
+          }
+          s.n++;
+        }
+        if (s.n >= n) this.special = null;
+        break;
+      }
+      case 'cone': {
+        const ticks = q.ticks ?? 1;
+        const dur = q.dur ?? 0.3;
+        const r = q.r ?? 8;
+        const half = (q.angle ?? 1.2) / 2;
+        _o.copy(p.pos).addScaledVector(_d, 1.2).setY(p.pos.y + 1.6);
+        for (let i = 0; i < 3; i++) {
+          const a = p.yaw + rand(-half, half);
+          L.fx.trail(_v.set(_o.x + Math.sin(a) * rand(1, r), _o.y + rand(-0.5, 0.5), _o.z + Math.cos(a) * rand(1, r)), col, 0.45, 0.3);
+        }
+        while (s.n < ticks && s.t >= (ticks > 1 ? (s.n / ticks) * dur : 0)) {
+          for (const t of L.hostiles) {
+            if (!t.alive) continue;
+            const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z;
+            const d = Math.hypot(dx, dz) - t.radius;
+            if (d > r || Math.abs(angleDiff(p.yaw, Math.atan2(dx, dz))) > half + 0.15) continue;
+            L.hit(t, { dmg: this.dmg((q.dmg ?? 1) * sm), from: p.pos, kind: 'special', knock: q.knock ?? 4, stop: ticks > 1 ? 0 : 0.05 }, _v.copy(t.pos).setY(t.pos.y + 1.4));
+          }
+          if (ticks === 1) L.audio.sfx('whoosh');
+          s.n++;
+        }
+        if (s.t >= dur && s.n >= ticks) this.special = null;
+        break;
+      }
+      case 'lance': {
+        const ticks = q.ticks ?? 1;
+        const dur = q.dur ?? 0;
+        const len = q.len ?? 50;
+        // aim along the camera ray
+        _o.copy(p.pos).setY(p.pos.y + 2.1 * p.hero.scale);
+        const aim = L.aimAssist(_o, 0.25, len, null);
+        if (aim) s.dir.copy(aim.pos).setY(aim.pos.y + aim.height * 0.5).sub(_o).setY(0).normalize();
+        else if (Math.hypot(p.aim.x, p.aim.z) > 0.1) s.dir.set(p.aim.x, 0, p.aim.z).normalize();
+        p.yaw = Math.atan2(s.dir.x, s.dir.z);
+        while (s.n < ticks && s.t >= (ticks > 1 ? (s.n / ticks) * dur : 0)) {
+          for (const t of L.hostiles) {
+            if (!t.alive) continue;
+            const tx = t.pos.x - _o.x, tz = t.pos.z - _o.z;
+            const along = tx * s.dir.x + tz * s.dir.z;
+            if (along < 0 || along > len) continue;
+            if (Math.abs(tx * s.dir.z - tz * s.dir.x) > (q.width ?? 1.2) + t.radius) continue;
+            L.hit(t, { dmg: this.rdmg((q.dmg ?? 1) * sm), from: p.pos, kind: 'special', knock: ticks > 1 ? 1 : 8, stop: ticks > 1 ? 0 : 0.05 }, _v.copy(t.pos).setY(t.pos.y + t.height * 0.55));
+          }
+          L.fx.beam(_o, _v.copy(_o).addScaledVector(s.dir, len), col, ticks > 1 ? 0.12 : 0.25, ticks > 1 ? 0.7 : 1.1);
+          L.audio.sfx(ticks > 1 ? 'blaster' : 'heavyCannon');
+          if (ticks === 1) L.shake(0.25);
+          s.n++;
+        }
+        if (s.t >= dur && s.n >= ticks) this.special = null;
+        break;
+      }
+      case 'aura':
+        this.special = null;
+        break;
+      default:
+        this.special = null;
     }
   }
+
+  /** Per-frame aura damage (called even when no skill animation is running). */
+  updateAura(dt: number) {
+    const p = this.p;
+    if (p.auraT <= 0) return;
+    const sk = p.hero.actives.find((a) => a.kind === 'aura');
+    if (!sk) return;
+    this.trailT -= dt;
+    const L = this.level;
+    const r = sk.p.r ?? 5;
+    if (Math.random() < 0.5) {
+      const a = rand(0, Math.PI * 2);
+      L.fx.trail(_v.set(p.pos.x + Math.cos(a) * r * 0.8, p.pos.y + rand(0.3, 2.5), p.pos.z + Math.sin(a) * r * 0.8), sk.p.color ?? 0xffcc33, 0.35, 0.3);
+    }
+    this.auraTick = (this.auraTick ?? 0) - dt;
+    if (this.auraTick <= 0) {
+      this.auraTick = 0.5;
+      L.playerAoe(p.pos, r, this.dmg((sk.p.dmg ?? 0.3) * this.skillMul()), 3, 0, 'special');
+      L.fx.ring(p.pos, sk.p.color ?? 0xffcc33, 0.25, r * 1.1, 0.25);
+    }
+  }
+  private auraTick = 0;
 
   // ------------------------------------------------------------------ arm poses (override walk cycle)
   private pose(dt: number) {
@@ -364,13 +551,14 @@ export class PlayerCombat {
           break;
       }
       m.ch.armL.set(-0.9, 0, 0.3);
-    } else if (this.special?.kind === 'shieldBash') {
+    } else if (this.special && (this.special.sk.kind === 'charge' || this.special.sk.kind === 'lance' || this.special.sk.kind === 'cone')) {
       m.ch.armL.set(-1.5, -0.6, 0);
       m.ch.armR.set(-1.5, 0.6, 0);
     } else if (this.shootPose > 0) {
       const kind = this.p.hero.ranged.kind;
       m.ch.armR.set(-1.55, 0, 0);
-      if (kind === 'twin' || kind === 'missile') m.ch.armL.set(-1.55, 0, 0);
+      if (kind === 'twin' || kind === 'missile' || kind === 'beam') m.ch.armL.set(-1.55, 0, 0);
+      if (kind === 'rifle') m.ch.armL.set(-1.45, -0.5, 0);
     }
     void dt;
   }

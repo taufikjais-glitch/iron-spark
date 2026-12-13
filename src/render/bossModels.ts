@@ -1,11 +1,11 @@
-import { box, cone, cyl, sph, type Channel, type ModelDef, type Prim, type SegDef, type V3 } from './ModelKit';
-import { vexorModel } from './heroModels';
+import { box, cone, cyl, flat, sph, wedge, type Channel, type ModelDef, type Prim, type SegDef, type V3 } from './ModelKit';
 
 /**
  * Dreadforge bosses: ten original giant designs. Models are authored ~4–5 units tall and
  * scaled up ×2–2.6 in-game. Glowing parts double as the visible weak points (see data/bosses.ts).
  */
 const H = Math.PI / 2;
+const PI = Math.PI;
 
 interface Pal {
   main: number;
@@ -495,4 +495,119 @@ export function forgemasterModel(): ModelDef {
 }
 
 // ---------------------------------------------------------------------------------- 10. Warlord Vexor
-export { vexorModel };
+
+// ---------------------------------------------------------------------------------- 10. Warlord Vexor
+/**
+ * Silver-and-crimson siege tyrant. Hunched, asymmetric: a battering-ram arm (left) and a
+ * triple-barrel cannon (right), a low forward-horned crest, crimson reactor core and rear exhaust fins.
+ * Vehicle form: a long siege crawler on four tread blocks with the cannon as its turret.
+ */
+export function vexorModel(): ModelDef {
+  const SV = 0xc4c9d2, DK = 0x1b1c22, CR = 0x9c1028, ST = 0x6e737d, GL = 0xff2d55;
+  const HIDE = 0.001;
+  const leg = (side: number): SegDef => ({
+    name: 'leg' + side,
+    prims: [
+      box([0.62, 0.5, 0.62], [0, -0.22, 0], DK),
+      box([0.78, 0.62, 0.8], [0, -0.66, 0.06], SV),
+      wedge([0.7, 0.4, 0.3], [0, -0.62, 0.5], CR, 0.6),
+      box([0.6, 0.5, 0.62], [0, -1.08, -0.04], ST),
+      box([0.96, 0.26, 1.3], [0, -1.38, 0.18], DK),
+      cone(0.12, 0.3, [side * 0.28, -1.38, 0.9], SV, undefined, [H, 0, 0], 4),
+      cone(0.12, 0.3, [-side * 0.12, -1.38, 0.9], SV, undefined, [H, 0, 0], 4),
+      flat([0.06, 0.5, 0.06], [side * 0.4, -0.66, 0.38], GL, 2.4),
+    ],
+    robot: { p: [side * 0.58, 1.5, 0] },
+    vehicle: { p: [side * 1.0, 0.45, -1.2], r: [H, 0, 0] },
+    ch: side > 0 ? 'legL' : 'legR',
+    delay: 0.05,
+  });
+  return {
+    height: 4.1,
+    segs: [
+      leg(1),
+      leg(-1),
+      {
+        name: 'torso',
+        prims: [
+          box([1.2, 0.4, 0.8], [0, 0.12, 0], DK),
+          box([2.0, 1.1, 1.2], [0, 0.85, 0], SV),
+          wedge([1.7, 0.7, 0.3], [0, 0.95, 0.66], CR, 0.55),
+          cyl([0.3, 0.3, 0.14], [0, 0.85, 0.82], DK, undefined, [H, 0, 0], 8),
+          cyl([0.2, 0.2, 0.16], [0, 0.85, 0.86], GL, 3, [H, 0, 0], 8),
+          box([2.3, 0.3, 1.25], [0, 1.48, -0.05], ST),
+          flat([2.0, 0.06, 0.06], [0, 1.3, 0.62], GL, 2),
+          // rear exhaust fins
+          wedge([0.14, 1.0, 0.7], [0.55, 1.6, -0.75], CR, 0.2, -0.25),
+          wedge([0.14, 1.0, 0.7], [-0.55, 1.6, -0.75], CR, 0.2, -0.25),
+          cyl([0.14, 0.18, 0.7], [0.3, 1.4, -0.8], DK, undefined, undefined, 6),
+          cyl([0.14, 0.18, 0.7], [-0.3, 1.4, -0.8], DK, undefined, undefined, 6),
+          flat([0.1, 0.06, 0.1], [0.3, 1.77, -0.8], GL, 3),
+          flat([0.1, 0.06, 0.1], [-0.3, 1.77, -0.8], GL, 3),
+        ],
+        robot: { p: [0, 1.5, 0] },
+        vehicle: { p: [0, 1.0, 0.2], r: [-H, 0, 0], s: 1.1 },
+        upper: true,
+        delay: 0.1,
+      },
+      {
+        name: 'head',
+        prims: [
+          box([0.62, 0.42, 0.6], [0, 0.12, 0.12], SV),
+          wedge([0.56, 0.22, 0.2], [0, 0.0, 0.44], DK, 0.5),
+          flat([0.46, 0.06, 0.06], [0, 0.16, 0.43], GL, 3.2),
+          // forward-swept horn crest
+          cone(0.1, 0.7, [0.3, 0.42, 0.42], CR, undefined, [1.1, 0, -0.35], 4),
+          cone(0.1, 0.7, [-0.3, 0.42, 0.42], CR, undefined, [1.1, 0, 0.35], 4),
+          wedge([0.12, 0.26, 0.64], [0, 0.42, 0.02], CR, 0.3, 0.12),
+        ],
+        robot: { p: [0, 2.85, 0.32] },
+        vehicle: { p: [0, 1.25, 2.1], s: HIDE },
+        ch: 'head',
+        upper: true,
+      },
+      {
+        // battering-ram arm
+        name: 'armL',
+        prims: [
+          wedge([1.0, 0.6, 1.1], [0.2, 0.25, 0], CR, 0.55, 0, [0, 0, -0.25]),
+          cone(0.16, 0.5, [0.55, 0.5, 0], SV, undefined, [0, 0, -0.6], 4),
+          box([0.5, 0.7, 0.55], [0.15, -0.4, 0], DK),
+          box([0.7, 0.8, 0.7], [0.15, -1.1, 0.04], SV),
+          cyl([0.42, 0.42, 0.6], [0.15, -1.75, 0.04], ST, undefined, undefined, 8),
+          cyl([0.5, 0.5, 0.14], [0.15, -2.1, 0.04], CR, undefined, undefined, 8),
+          cone(0.12, 0.3, [0.4, -2.2, 0.04], SV, undefined, [PI, 0, 0], 4),
+          cone(0.12, 0.3, [-0.1, -2.2, 0.04], SV, undefined, [PI, 0, 0], 4),
+          cone(0.12, 0.3, [0.15, -2.2, 0.29], SV, undefined, [PI, 0, 0], 4),
+          flat([0.06, 0.6, 0.06], [0.52, -1.1, 0.3], GL, 2.4),
+        ],
+        robot: { p: [1.2, 2.6, 0] },
+        vehicle: { p: [0, 0.9, 2.0], r: [-H, 0, 0] },
+        ch: 'armL',
+        upper: true,
+        delay: 0.18,
+      },
+      {
+        // triple-barrel siege cannon
+        name: 'armR',
+        prims: [
+          wedge([0.9, 0.5, 1.0], [-0.15, 0.22, 0], SV, 0.6, 0, [0, 0, 0.2]),
+          box([0.5, 0.6, 0.55], [-0.12, -0.35, 0], DK),
+          box([0.72, 0.8, 0.74], [-0.12, -1.0, 0.0], CR),
+          cyl([0.12, 0.12, 1.1], [-0.12, -1.8, 0.14], ST, undefined, undefined, 6),
+          cyl([0.12, 0.12, 1.1], [0.0, -1.8, -0.08], ST, undefined, undefined, 6),
+          cyl([0.12, 0.12, 1.1], [-0.24, -1.8, -0.08], ST, undefined, undefined, 6),
+          cyl([0.36, 0.36, 0.14], [-0.12, -1.4, 0.0], DK, undefined, undefined, 8),
+          flat([0.1, 0.08, 0.1], [-0.12, -2.37, 0.14], GL, 3),
+          flat([0.1, 0.08, 0.1], [0.0, -2.37, -0.08], GL, 3),
+          flat([0.1, 0.08, 0.1], [-0.24, -2.37, -0.08], GL, 3),
+        ],
+        robot: { p: [-1.2, 2.6, 0] },
+        vehicle: { p: [0, 2.15, 0.2], r: [-H, 0, 0] },
+        ch: 'armR',
+        upper: true,
+        delay: 0.2,
+      },
+    ],
+  };
+}

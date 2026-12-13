@@ -2,7 +2,7 @@
  * Unified input: keyboard + mouse (pointer lock) on desktop, virtual joystick/buttons on touch.
  * Gameplay code only reads the abstract actions below, never raw keys.
  */
-export type Action = 'jump' | 'dodge' | 'attack' | 'shoot' | 'special' | 'transform' | 'pause' | 'run' | 'up' | 'down';
+export type Action = 'jump' | 'dodge' | 'attack' | 'shoot' | 'special' | 'special2' | 'transform' | 'pause' | 'run' | 'up' | 'down';
 
 const KEYMAP: Record<string, Action[]> = {
   Space: ['jump', 'up'],
@@ -14,8 +14,10 @@ const KEYMAP: Record<string, Action[]> = {
   KeyK: ['shoot'],
   KeyQ: ['special'],
   KeyL: ['special'],
+  KeyR: ['special2'],
+  KeyU: ['special2'],
   KeyF: ['transform'],
-  KeyE: ['transform'],
+  KeyE: ['special2'],
   Escape: ['pause'],
   KeyP: ['pause'],
 };

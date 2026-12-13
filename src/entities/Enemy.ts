@@ -67,6 +67,7 @@ export class Enemy implements Hittable {
   private hitOnce = false;
   private aimDir = new THREE.Vector3();
   private beamA = 0;
+  private lastYaw = 0;
   private beamTick = 0;
   private miniMove: MiniMove = 'normal';
   private miniCount = 0;
@@ -504,6 +505,14 @@ export class Enemy implements Hittable {
       m.ch.torso.x = damp(m.ch.torso.x, clamp(sp * 0.03, 0, 0.35), 6, dt);
       if (this.def.type === 'warden') m.ch.head.y += dt * (this.state === 'attack' ? 6 : 1.5);
     }
+    if (this.def.type === 'raider') {
+      // bank into turns, nose down when diving in to strafe
+      const turn = clamp(-(this.yaw - this.lastYaw) / Math.max(dt, 1e-3) * 0.25, -0.9, 0.9);
+      m.ch.torso.z = damp(m.ch.torso.z, turn, 5, dt);
+      m.ch.torso.x = damp(m.ch.torso.x, this.state === 'attack' ? 0.25 : clamp(sp * 0.015, 0, 0.2), 5, dt);
+      m.inner.position.y = Math.sin(this.animT * 2.1) * 0.2;
+    }
+    this.lastYaw = this.yaw;
     if (legged) {
       const amp = clamp(sp / 6, 0, 1);
       const ph = this.animT * (3 + sp * 0.8);

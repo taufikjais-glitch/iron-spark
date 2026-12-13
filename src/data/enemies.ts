@@ -4,13 +4,14 @@ import {
   bruteModel,
   gruntModel,
   juggernautModel,
+  raiderModel,
   sniperModel,
   stalkerModel,
   swarmModel,
   wardenModel,
 } from '../render/enemyModels';
 
-export type EnemyType = 'grunt' | 'sniper' | 'swarm' | 'brute' | 'bomber' | 'stalker' | 'warden' | 'juggernaut';
+export type EnemyType = 'grunt' | 'sniper' | 'swarm' | 'brute' | 'bomber' | 'stalker' | 'warden' | 'juggernaut' | 'raider';
 export type AttackKind = 'melee' | 'snipe' | 'bolts' | 'slam' | 'mortar' | 'slash' | 'support' | 'beam';
 
 export interface EnemyDef {
@@ -42,7 +43,7 @@ export interface EnemyDef {
 
 export const ENEMIES: Record<EnemyType, EnemyDef> = {
   grunt: {
-    type: 'grunt', name: 'Grunt Drone', model: gruntModel, scale: 1, hp: 40, dmg: 9, speed: 6.5, radius: 0.9, height: 2.4,
+    type: 'grunt', name: 'Grunt', model: gruntModel, scale: 1, hp: 40, dmg: 9, speed: 6.5, radius: 0.9, height: 2.4,
     attackRange: 2.8, preferRange: 2, aggroRange: 30, attackCd: 1.4, attack: 'melee', flying: 0, frontShield: 0, group: 3, xp: 10,
     miniName: 'Gutripper, Grunt Overlord',
   },
@@ -62,23 +63,28 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     miniName: 'Bulwark the Unbroken',
   },
   bomber: {
-    type: 'bomber', name: 'Bomber', model: bomberModel, scale: 1, hp: 70, dmg: 18, speed: 4.5, radius: 1.2, height: 2.8,
+    type: 'bomber', name: 'Siege Walker', model: bomberModel, scale: 1, hp: 70, dmg: 18, speed: 4.5, radius: 1.2, height: 2.8,
     attackRange: 34, preferRange: 22, aggroRange: 40, attackCd: 3, attack: 'mortar', flying: 0, frontShield: 0, group: 1, xp: 20,
-    miniName: 'Big Bertha',
+    miniName: 'Groundbreaker Mk-III',
   },
   stalker: {
-    type: 'stalker', name: 'Stalker', model: stalkerModel, scale: 1, hp: 55, dmg: 16, speed: 11, radius: 0.85, height: 3,
+    type: 'stalker', name: 'Shadow Stalker', model: stalkerModel, scale: 1, hp: 55, dmg: 16, speed: 11, radius: 0.85, height: 3,
     attackRange: 3, preferRange: 2, aggroRange: 36, attackCd: 1.6, attack: 'slash', flying: 0, frontShield: 0, group: 2, xp: 20,
     miniName: 'Nightfang',
   },
   warden: {
-    type: 'warden', name: 'Warden', model: wardenModel, scale: 1, hp: 80, dmg: 10, speed: 4.5, radius: 1.1, height: 3.4,
+    type: 'warden', name: 'Cryo Warden', model: wardenModel, scale: 1, hp: 80, dmg: 10, speed: 4.5, radius: 1.1, height: 3.4,
     attackRange: 24, preferRange: 16, aggroRange: 36, attackCd: 5, attack: 'support', flying: 1.2, frontShield: 0, group: 1, xp: 25,
-    miniName: 'Aegis Overseer',
+    miniName: 'Rimefrost Overseer',
   },
   juggernaut: {
-    type: 'juggernaut', name: 'Juggernaut', model: juggernautModel, scale: 1, hp: 260, dmg: 7, speed: 3.2, radius: 2, height: 4.5,
+    type: 'juggernaut', name: 'Magma Titan', model: juggernautModel, scale: 1, hp: 260, dmg: 7, speed: 3.2, radius: 2, height: 4.5,
     attackRange: 20, preferRange: 12, aggroRange: 36, attackCd: 4.5, attack: 'beam', flying: 0, frontShield: 0, group: 1, xp: 45,
-    miniName: 'Colossus Mk-IX',
+    miniName: 'Cinderheart, the Living Furnace',
+  },
+  raider: {
+    type: 'raider', name: 'Jet Raider', model: raiderModel, scale: 1, hp: 45, dmg: 7, speed: 13, radius: 1.1, height: 1.4,
+    attackRange: 26, preferRange: 13, aggroRange: 46, attackCd: 1.9, attack: 'bolts', flying: 7, frontShield: 0, group: 2, xp: 18,
+    miniName: 'Skyreaver Ace',
   },
 };

@@ -13,11 +13,10 @@ import { Level } from '../world/Level';
 import { levelConfig, MAX_LEVEL } from '../data/levels';
 import { ENEMIES, type EnemyType } from '../data/enemies';
 import { HEROES, heroById, type HeroId } from '../data/heroes';
-import { UPGRADES, type UpgradeId } from '../data/upgrades';
 import type { PlayerStats } from '../entities/Player';
 import { Hud } from '../ui/Hud';
 import { Menus, type ResultData, type Screen } from '../ui/Menus';
-import { bossName } from '../data/bosses';
+import { BOSSES, bossName } from '../data/bosses';
 
 export type GameState = 'menu' | 'playing' | 'paused' | 'bossIntro' | 'result';
 
@@ -81,8 +80,11 @@ export class Game {
   }
 
   // ================================================================== progression helpers
-  playerStats(): PlayerStats {
-    return statsFromSave(this.save);
+  playerStats(heroId: HeroId = this.save.hero): PlayerStats {
+    return statsFromSave(this.save, heroId);
+  }
+  skinOf(heroId: HeroId): number {
+    return this.save.skin[heroId] ?? 0;
   }
   private persist() {
     writeSave(this.save);
@@ -131,7 +133,7 @@ export class Game {
       openSelect: (from: Screen) => this.openScreen('select', from),
       chooseHero: (id: string) => {
         const h = heroById(id);
-        if (!heroUnlocked(this.save, h.unlockAfter)) return;
+        if (!heroUnlocked(this.save, h)) return;
         this.save.hero = id as HeroId;
         this.persist();
         this.audio.sfx('transformOut');
@@ -143,13 +145,12 @@ export class Game {
       },
       previewHero: (id: string) => {
         this.showroom.setHero(id);
-        this.showroom.setLocked(!heroUnlocked(this.save, heroById(id).unlockAfter));
+        this.showroom.setLocked(!heroUnlocked(this.save, id));
       },
       openMap: () => this.openScreen('map'),
       openBrief: (n: number) => this.openScreen('brief', undefined, n),
       startLevel: (n: number) => this.startLevel(n),
       openShop: (from: Screen) => this.openScreen('shop', from),
-      buy: (id: string) => this.buy(id as UpgradeId),
       openSettings: (from: Screen) => this.openScreen('settings', from),
       setSetting: (k: string, v: number | string | boolean) => {
         (this.save.settings as unknown as Record<string, unknown>)[k] = v;
@@ -214,21 +215,6 @@ export class Game {
     this.openScreen(prev ?? 'title');
   }
 
-  private buy(id: UpgradeId) {
-    const u = UPGRADES.find((x) => x.id === id);
-    if (!u) return;
-    const r = this.save.upgrades[id];
-    if (r >= u.max) return;
-    const c = u.cost(r);
-    if (this.save.xp < c.xp || this.save.cores < c.cores) return;
-    this.save.xp -= c.xp;
-    this.save.cores -= c.cores;
-    this.save.upgrades[id] = r + 1;
-    this.persist();
-    this.audio.sfx('upgrade');
-    this.menus.render('shop');
-  }
-
   startLevel(n: number) {
     n = Math.max(1, Math.min(MAX_LEVEL, n, this.save.unlocked));
     this.menus.hide();
@@ -241,7 +227,7 @@ export class Game {
     this.pendingResult = null;
     this.input.resetAll();
     this.renderer.use(this.renderer.scene, this.renderer.camera);
-    const hero = this.devHero ?? (heroUnlocked(this.save, heroById(this.save.hero).unlockAfter) ? this.save.hero : 'titan');
+    const hero = this.devHero ?? (heroUnlocked(this.save, this.save.hero) ? this.save.hero : 'bastion');
     this.level = new Level(this, levelConfig(n), hero);
     this.hud.setLevel(this.level);
     this.hud.show(true);
@@ -305,7 +291,7 @@ export class Game {
       d.bestTime[n - 1] = d.bestTime[n - 1] ? Math.min(d.bestTime[n - 1], L.time) : L.time;
       d.unlocked = Math.min(MAX_LEVEL, Math.max(d.unlocked, n + 1));
       if (L.cfg.kind === 'boss') d.bossesBeaten = Math.max(d.bossesBeaten, L.cfg.chapter);
-      for (const h of HEROES) if (h.unlockAfter > 0 && before <= h.unlockAfter && d.unlocked > h.unlockAfter) unlocks.push(`New hero unlocked: ${h.name}!`);
+      for (const h of HEROES) if (h.unlockLevel > 1 && before < h.unlockLevel && d.unlocked >= h.unlockLevel && !d.owned.includes(h.id)) unlocks.push(`New hero unlocked: ${h.name}!`);
       if (n % 10 === 0 && n < MAX_LEVEL) unlocks.push(`Chapter ${n / 10 + 1} unlocked`);
     }
     this.persist();
@@ -319,6 +305,14 @@ export class Game {
     const lv = params.get('level');
     const ph = params.get('hero');
     if (ph && params.has('dev') && HEROES.some((h) => h.id === ph)) this.devHero = ph as HeroId;
+    const gal = params.get('gallery');
+    if (gal && params.has('dev')) {
+      const list = gal === 'bosses' ? BOSSES.map((b) => ({ def: b.model(), scale: 1 })) : gal === 'heroes' ? HEROES.map((h) => ({ def: h.model(h.skins[0].pal), scale: 1 })) : Object.values(ENEMIES).map((e) => ({ def: e.model(), scale: e.scale }));
+      this.showroom.gallery(list);
+      this.state = 'menu';
+      requestAnimationFrame(this.frame);
+      return;
+    }
     if (lv && params.has('dev')) {
       this.save.unlocked = Math.max(this.save.unlocked, Number(lv));
       this.startLevel(Number(lv));
@@ -353,7 +347,7 @@ export class Game {
         if (this.slowT <= 0) this.timeScale = 1;
       }
       this.hud.update(L, realDt);
-      this.touch?.setSpecialReady(L.player.energy >= L.player.hero.special.cost);
+      this.touch?.setSkills(L.player);
       if (this.pendingResult !== null) {
         if (now >= this.pendingResult) {
           this.pendingResult = null;

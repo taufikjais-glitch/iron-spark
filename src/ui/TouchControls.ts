@@ -1,4 +1,5 @@
 import type { Action, Input } from '../core/Input';
+import type { Player } from '../entities/Player';
 
 /**
  * On-screen controls for phones/tablets:
@@ -12,7 +13,8 @@ const BUTTONS: { id: string; label: string; acts: Action[]; cls: string }[] = [
   { id: 'sht', label: '✦', acts: ['shoot'], cls: 'b-sht' },
   { id: 'jmp', label: '⤒', acts: ['jump', 'up'], cls: 'b-jmp' },
   { id: 'ddg', label: '↻', acts: ['dodge', 'down'], cls: 'b-ddg' },
-  { id: 'spc', label: 'Q', acts: ['special'], cls: 'b-spc' },
+  { id: 'spc', label: '1', acts: ['special'], cls: 'b-spc' },
+  { id: 'sp2', label: '2', acts: ['special2'], cls: 'b-sp2' },
   { id: 'trf', label: '⇄', acts: ['transform'], cls: 'b-trf' },
 ];
 
@@ -116,8 +118,8 @@ export class TouchControls {
     parent.appendChild(this.root);
   }
 
-  /** Disable the special button glow when energy is short, etc. */
-  setSpecialReady(ready: boolean) {
-    this.root.querySelector('.b-spc')?.classList.toggle('ready', ready);
+  setSkills(p: Player) {
+    const els = [this.root.querySelector('.b-spc'), this.root.querySelector('.b-sp2')];
+    p.hero.actives.forEach((a, i) => els[i]?.classList.toggle('ready', p.energy >= a.cost && p.cd[i] <= 0));
   }
 }
