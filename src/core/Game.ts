@@ -135,9 +135,11 @@ export class Game {
         this.save.hero = id as HeroId;
         this.persist();
         this.audio.sfx('transformOut');
+        // Changing hero from the level map or a briefing goes back there; picking a hero from the
+        // title screen (PLAY / HANGAR) deploys straight into the next level, level 1 on a new save.
         const prev = this.backStack[this.backStack.length - 1];
-        if (prev === 'brief' || prev === 'map') this.back();
-        else this.openScreen('map');
+        if (prev === 'brief' || prev === 'map' || prev === 'shop') this.back();
+        else this.startLevel(this.save.unlocked);
       },
       previewHero: (id: string) => {
         this.showroom.setHero(id);

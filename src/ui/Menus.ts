@@ -76,6 +76,17 @@ export class Menus {
       this.a.click();
       this.handle(el.dataset.act!, el.dataset.arg ?? '');
     });
+    // hero select: a double-tap anywhere outside the info card and buttons picks the hero shown
+    let lastTap = 0;
+    this.root.addEventListener('pointerup', (e) => {
+      if (this.current !== 'select' || (e.target as HTMLElement).closest('.sel-card, button, [data-act]')) return;
+      const now = performance.now();
+      if (now - lastTap < 400) {
+        lastTap = 0;
+        this.a.click();
+        this.handle('choose', '');
+      } else lastTap = now;
+    });
     this.root.addEventListener('input', (e) => {
       const el = e.target as HTMLInputElement;
       if (!el.dataset.set) return;
@@ -166,7 +177,7 @@ export class Menus {
             <button class="btn" data-act="shop">UPGRADES</button>
             <button class="btn" data-act="settings">SETTINGS</button>
           </div>
-          <div class="foot">Level ${d.unlocked}/100 unlocked · ★ ${totalStars(d)} · An original game made with Three.js · All models and sounds are generated in code</div>
+          <div class="foot">Level ${d.unlocked}/100 unlocked · ★ ${totalStars(d)} · An original game made with Three.js · All models and sounds are generated in code · v${__APP_VERSION__}</div>
         </div>`;
 
       case 'select': {
@@ -177,7 +188,7 @@ export class Menus {
           <div class="sel-head"><button class="btn ghost" data-act="back">◀ BACK</button><h2>CHOOSE YOUR HERO</h2>${this.wallet(d)}</div>
           <div class="sel-body">
             <button class="arrow" data-act="prevHero">‹</button>
-            <div class="sel-spacer"></div>
+            <div class="sel-spacer" ${unlocked ? 'data-act="choose"' : ''} title="Tap the hero to select"></div>
             <div class="sel-card panel ${unlocked ? '' : 'locked'}">
               <div class="hero-title" style="color:${h.color}">${h.name}</div>
               <div class="hero-sub">${h.title} · ${h.vehicleName}</div>
@@ -189,13 +200,16 @@ export class Menus {
                 <li><b>Special</b> ${h.special.name} <small>(${h.special.cost} energy)</small> — ${h.special.desc}</li>
                 ${h.flies ? '<li><b>Flight</b> Flies in vehicle mode (Space up, C down)</li>' : ''}
               </ul>
-              ${unlocked
-                ? `<button class="btn primary" data-act="choose">${d.hero === h.id ? '✔ SELECTED — CONTINUE' : 'SELECT ' + h.name.toUpperCase()}</button>`
-                : `<div class="lock-msg">🔒 Clear level ${h.unlockAfter} to unlock</div>`}
+              ${unlocked ? '' : `<div class="lock-msg">🔒 Clear level ${h.unlockAfter} to unlock</div>`}
             </div>
             <button class="arrow" data-act="nextHero">›</button>
           </div>
-          <div class="sel-dots">${HEROES.map((x, i) => `<i class="${i === this.selIndex ? 'on' : ''}"></i>`).join('')}</div>
+          <div class="sel-foot">
+            <div class="sel-dots">${HEROES.map((x, i) => `<i class="${i === this.selIndex ? 'on' : ''}"></i>`).join('')}</div>
+            ${unlocked
+              ? `<button class="btn primary big sel-go" data-act="choose">${d.hero === h.id ? '✔ ' : ''}SELECT ${h.name.toUpperCase()} ▶</button>`
+              : `<button class="btn big sel-go disabled">🔒 LOCKED</button>`}
+          </div>
         </div>`;
       }
 

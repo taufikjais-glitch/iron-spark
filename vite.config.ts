@@ -8,6 +8,7 @@ import { defineConfig, type Plugin } from 'vite';
  * /iron-spark/. The deploy workflow passes BASE_PATH explicitly; set BASE_PATH=./ (or /) to host elsewhere.
  */
 const PAGES_BASE = '/iron-spark/';
+const APP_VERSION: string = JSON.parse(readFileSync('package.json', 'utf8')).version;
 
 /**
  * Writes dist/sw.js after the build with the exact list of output files, so the whole game
@@ -38,7 +39,8 @@ function serviceWorker(): Plugin {
         return './' + relative(outDir, p).split('\\').join('/');
       });
       urls.unshift('./');
-      const version = hash.digest('hex').slice(0, 12);
+      // app version + content hash: bumping package.json "version" always forces a fresh cache on installed phones
+      const version = `v${APP_VERSION}-${hash.digest('hex').slice(0, 12)}`;
       const sw = readFileSync('src/sw-template.js', 'utf8').replace('__VERSION__', version).replace('__PRECACHE__', JSON.stringify(urls));
       writeFileSync(join(outDir, 'sw.js'), sw);
       console.log(`sw.js: ${urls.length} files precached (cache ${version})`);
@@ -47,6 +49,7 @@ function serviceWorker(): Plugin {
 }
 
 export default defineConfig(({ command, isPreview }) => ({
+  define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },
   base: process.env.BASE_PATH ?? (command === 'build' || isPreview ? PAGES_BASE : '/'),
   build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
   server: { host: true },
