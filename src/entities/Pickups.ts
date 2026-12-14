@@ -73,7 +73,9 @@ export class Pickups {
       const dx = pl.pos.x - p.pos.x, dz = pl.pos.z - p.pos.z, dy = pl.pos.y + 1.2 - p.pos.y;
       const d = Math.hypot(dx, dz, dy);
       const reach = pl.radius + (p.kind === 'core' ? 2.6 : 1.6);
-      if (d < reach && !pl.dead) {
+      // cores: collect by horizontal distance (a core on a ledge or in a rock still counts)
+      const hit = p.kind === 'core' ? Math.hypot(dx, dz) < reach + 0.6 && Math.abs(dy) < 6 : d < reach;
+      if (hit && !pl.dead) {
         this.collect(p, level);
         this.pool.release(p);
         continue;

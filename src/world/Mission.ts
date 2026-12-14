@@ -400,6 +400,8 @@ export class CoresMission extends Mission {
   }
   override setup(level: Level) {
     super.setup(level);
+    // Never leave a core inside a rock, wall or lava pool: nudge it to the nearest open ground.
+    this.spots = this.spots.map((s) => level.world.findFree(s.x, s.z, 2.4));
     for (const s of this.spots) level.pickups.spawn('core', s.x, 1.6, s.z);
     level.spawnAnchors = this.spots;
   }
@@ -417,7 +419,15 @@ export class CoresMission extends Mission {
     return this.collected / this.spots.length;
   }
   markers() {
-    return this.level.pickups.active.filter((p) => p.kind === 'core').map((p) => ({ x: p.pos.x, z: p.pos.z, color: '#ffc030', waypoint: false }));
+    // The nearest core always gets an on-screen waypoint; once only a few are left, they all do.
+    const cores = this.level.pickups.active.filter((p) => p.kind === 'core');
+    const pl = this.level.player.pos;
+    let near = -1, best = Infinity;
+    cores.forEach((c, i) => {
+      const d = (c.pos.x - pl.x) ** 2 + (c.pos.z - pl.z) ** 2;
+      if (d < best) (best = d), (near = i);
+    });
+    return cores.map((p, i) => ({ x: p.pos.x, z: p.pos.z, color: '#ffc030', label: 'CORE', waypoint: i === near || cores.length <= 3 }));
   }
 }
 
